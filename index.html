@@ -539,7 +539,7 @@ const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').re
 function guardarToken(t){token=t;try{localStorage.setItem('amc_tk',t)}catch{}}
 function pantallaLogin(msg){
  S.loaded=false;$('#nav').innerHTML='';$('#who').innerHTML='';
- $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con la cuenta de Google que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div></div>`;
+ $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con la cuenta de Google que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div><p class="mut" style="font-size:13px;margin:18px 0 0"><a href="privacidad.html">Política de privacidad</a></p></div>`;
  if(window.google?.accounts?.id)google.accounts.id.renderButton($('#gbtn'),{theme:'filled_black',size:'large',shape:'pill',text:'signin_with',locale:'es'});
 }
 function relogin(){token=null;try{localStorage.removeItem('amc_tk')}catch{};pantallaLogin('Tu sesión ha caducado. Vuelve a entrar.');try{google.accounts.id.prompt()}catch{}}
