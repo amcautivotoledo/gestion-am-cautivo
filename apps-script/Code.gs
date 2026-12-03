@@ -101,6 +101,7 @@ const ACCIONES = {
   cargar: { run: cargar_ },
   guardarFicha: { escribe: true, run: guardarFicha_ },
   responder: { escribe: true, run: responder_ },
+  responderPor: { escribe: true, gestor: true, run: responderPor_ },
   guardarEvento: { escribe: true, gestor: true, run: guardarEvento_ },
   borrarEvento: { escribe: true, gestor: true, run: borrarEvento_ },
   marcar: { escribe: true, gestor: true, run: marcar_ },
@@ -149,6 +150,7 @@ function quienSoy_(email) {
 /* Lectura                                                              */
 /* ------------------------------------------------------------------ */
 function cargar_(req, yo) {
+  asignarIdsSinCorreo_();
   const comps = filas_('Componentes');
   const mia = comps.filter(function (c) { return c.email === yo.email; })[0] || { email: yo.email };
   const cfg = {};
@@ -285,6 +287,31 @@ function borrarPartitura_(req) {
   return true;
 }
 
+/* Componentes sin correo (por ejemplo, menores): se identifican con «sin-correo-…».
+   No pueden entrar en la app; la junta gestiona su ficha, sus respuestas y su asistencia. */
+function asignarIdsSinCorreo_() {
+  const sh = hoja_('Componentes'), cab = HOJAS.Componentes, last = sh.getLastRow();
+  if (last < 2) return;
+  const datos = sh.getRange(2, 1, last - 1, 3).getDisplayValues();
+  const faltan = [];
+  datos.forEach(function (r, i) { if (!r[0] && (r[1] || r[2])) faltan.push(i); });
+  if (!faltan.length) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    faltan.forEach(function (i) {
+      const celda = sh.getRange(i + 2, 1);
+      if (!celda.getDisplayValue()) celda.setNumberFormat('@').setValue('sin-correo-' + Utilities.getUuid().slice(0, 8));
+    });
+  } finally { lock.releaseLock(); }
+}
+
+function responderPor_(req, yo) {
+  const email = String(req.email || '').toLowerCase();
+  if (!filas_('Componentes').some(function (c) { return c.email === email; })) throw new Error('Componente no encontrado');
+  return responder_(req, { email: email });
+}
+
 function altas_(req) {
   const existentes = filas_('Componentes').map(function (c) { return c.email; });
   const nuevos = [];
@@ -293,6 +320,13 @@ function altas_(req) {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) return;
     nuevos.push(email);
     upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', alta: ahora_(), actualizado: ahora_() });
+  });
+  (req.nombres || []).forEach(function (raw) {
+    const partes = String(raw).trim().split(/\s+/);
+    if (!partes[0]) return;
+    const id = 'sin-correo-' + Utilities.getUuid().slice(0, 8);
+    nuevos.push(id);
+    upsert_('Componentes', ['email'], { email: id, nombre: partes[0], apellidos: partes.slice(1).join(' '), voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: 'Componente', alta: ahora_(), actualizado: ahora_() });
   });
   return nuevos;
 }
