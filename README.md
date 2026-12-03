@@ -34,7 +34,7 @@ Haz todos los pasos con la sesión iniciada en **amcautivo.toledo@gmail.com**.
 2. **APIs y servicios → Pantalla de consentimiento de OAuth**. Tipo **Externo**, nombre «AM Cautivo», correo de asistencia `amcautivo.toledo@gmail.com`. Guarda.
 3. En esa misma pantalla pulsa **Publicar aplicación**. Si no lo haces, solo podrán entrar los usuarios de prueba que añadas.
 4. **Credenciales → Crear credenciales → ID de cliente de OAuth → Aplicación web**.
-   - En **Orígenes de JavaScript autorizados** añade `https://USUARIO.github.io`, sustituyendo USUARIO por el nombre de usuario de GitHub.
+   - En **Orígenes de JavaScript autorizados** añade `https://amcautivotoledo.github.io`.
 5. Copia el **ID de cliente** (termina en `.apps.googleusercontent.com`).
 
 ### 3. Configurar el servidor
@@ -51,7 +51,7 @@ Haz todos los pasos con la sesión iniciada en **amcautivo.toledo@gmail.com**.
 ### 5. Configurar y publicar la web
 1. En GitHub, edita `config.js` y pega el `CLIENT_ID` (paso 2) y la `API_URL` (paso 4).
 2. En el repositorio: **Settings → Pages → Build and deployment → Deploy from a branch → main / (root)**.
-3. En un par de minutos la app estará en `https://USUARIO.github.io/NOMBRE-DEL-REPOSITORIO/`.
+3. En un par de minutos la app estará en `https://amcautivotoledo.github.io/gestion-am-cautivo/`.
 
 ### 6. Primer uso
 1. Entra en la web con **amcautivo.toledo@gmail.com**. Entrarás como gestor.
