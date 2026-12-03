@@ -25,7 +25,7 @@ const HOJAS = {
 };
 
 const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib'];
-const PERC = ['Lira', 'Caja', 'Tambor', 'Bombo'];
+const PERC = ['Lira', 'Caja', 'Tambor', 'Bombo', 'Platillos'];
 const SINPART = 'Banderín – escoltas';
 const VOCES = VIENTO.concat(PERC, [SINPART]);
 const TODAS = 'Todas las voces';
