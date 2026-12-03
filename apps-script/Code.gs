@@ -366,7 +366,7 @@ function filas_(n) {
   if (last < 2) return [];
   return sh.getRange(2, 1, last - 1, cab.length).getDisplayValues()
     .filter(function (r) { return r[0] !== ''; })
-    .map(function (r) { const o = {}; cab.forEach(function (k, i) { o[k] = r[i]; }); if (o.email) o.email = o.email.toLowerCase(); return o; });
+    .map(function (r) { const o = {}; cab.forEach(function (k, i) { o[k] = r[i]; }); if (o.email) o.email = o.email.trim().toLowerCase(); return o; });
 }
 
 function upsert_(n, claves, obj) {
@@ -375,7 +375,7 @@ function upsert_(n, claves, obj) {
   const idx = claves.map(function (k) { return cab.indexOf(k); });
   let fila = -1;
   for (let i = 0; i < datos.length; i++) {
-    if (idx.every(function (j, q) { return String(datos[i][j]).toLowerCase() === String(obj[claves[q]]).toLowerCase(); })) { fila = i; break; }
+    if (idx.every(function (j, q) { return String(datos[i][j]).trim().toLowerCase() === String(obj[claves[q]]).trim().toLowerCase(); })) { fila = i; break; }
   }
   const base = fila >= 0 ? datos[fila] : cab.map(function () { return ''; });
   const vals = cab.map(function (k, i) { return obj[k] !== undefined ? String(obj[k]) : base[i]; });
@@ -388,7 +388,7 @@ function borrar_(n, pred) {
   if (last < 2) return;
   const datos = sh.getRange(2, 1, last - 1, cab.length).getDisplayValues();
   for (let i = datos.length - 1; i >= 0; i--) {
-    const o = {}; cab.forEach(function (k, j) { o[k] = k === 'email' ? datos[i][j].toLowerCase() : datos[i][j]; });
+    const o = {}; cab.forEach(function (k, j) { o[k] = k === 'email' ? datos[i][j].trim().toLowerCase() : datos[i][j]; });
     if (pred(o)) sh.deleteRow(i + 2);
   }
 }
