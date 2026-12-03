@@ -10,7 +10,7 @@
  * (el mismo que pones en config.js de la web) y ejecuta una vez «configurar».
  */
 
-const CLIENT_ID = 'PEGA_AQUI_TU_CLIENT_ID.apps.googleusercontent.com';
+const CLIENT_ID = '1004009253105-g4vsfguodrcv44rplu1gc0kr70mtbmjf.apps.googleusercontent.com';
 const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
 
