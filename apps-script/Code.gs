@@ -15,7 +15,7 @@ const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'instdesc', 'obs', 'alta', 'actualizado'],
+  Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'instdesc', 'obs', 'alta', 'actualizado', 'cargo'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha'],
@@ -30,6 +30,8 @@ const SINPART = 'Banderín – escoltas';
 const VOCES = VIENTO.concat(PERC, [SINPART]);
 const TODAS = 'Todas las voces';
 const GPERC = 'Percusión';
+const CARGOS = ['Componente', 'Presidente/a', 'Vicepresidente/a', 'Secretario/a', 'Tesorero/a', 'Vocal', 'Director/a musical', 'Otro cargo de junta'];
+function esJunta_(c) { return !!c && c !== 'Componente' && CARGOS.indexOf(c) >= 0; }
 const ESTADOS = { p: 'Presente', f: 'Falta', j: 'Justificada' };
 
 /* ------------------------------------------------------------------ */
@@ -48,8 +50,22 @@ function configurar() {
   });
   const def = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
   if (def && def.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(def);
+  validaciones_();
   carpeta_();
   Logger.log('Listo. Ahora: Implementar > Nueva implementación > Aplicación web.');
+}
+
+function validaciones_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName('Componentes');
+  const cab = HOJAS.Componentes, n = sh.getMaxRows() - 1;
+  const lista = function (col, valores) {
+    const regla = SpreadsheetApp.newDataValidation().requireValueInList(valores, true).setAllowInvalid(false).build();
+    sh.getRange(2, cab.indexOf(col) + 1, n, 1).setDataValidation(regla);
+  };
+  lista('voz', VOCES);
+  lista('chaqueta', ['propiedad', 'cesion']);
+  lista('instrumento', ['propiedad', 'cesion']);
+  lista('cargo', CARGOS);
 }
 
 /* ------------------------------------------------------------------ */
@@ -122,8 +138,9 @@ function propietario_() {
 }
 
 function quienSoy_(email) {
-  const gest = filas_('Gestores').some(function (g) { return g.email === email; }) || email === propietario_();
-  const comp = filas_('Componentes').some(function (c) { return c.email === email; });
+  const fila = filas_('Componentes').filter(function (c) { return c.email === email; })[0];
+  const comp = !!fila;
+  const gest = email === propietario_() || (comp && esJunta_(fila.cargo)) || filas_('Gestores').some(function (g) { return g.email === email; });
   return { email: email, gestor: gest, acceso: gest || comp };
 }
 
@@ -149,13 +166,21 @@ function cargar_(req, yo) {
     yo: { email: yo.email, gestor: yo.gestor, propietario: yo.email === propietario_() },
     cfg: cfg,
     miembros: miembros,
-    gestores: yo.gestor ? filas_('Gestores').map(function (g) { return g.email; }).concat([propietario_()]) : [],
+    gestores: yo.gestor ? listaGestores_(comps) : [],
     eventos: filas_('Eventos').map(function (e) { e.voces = e.voces ? e.voces.split('|') : []; return e; }),
     respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo }; }),
     asistencia: asis.map(function (a) { return { eventoId: a.eventoId, email: a.email, v: { Presente: 'p', Falta: 'f', Justificada: 'j' }[a.estado] }; }),
     partituras: partituras,
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : ''
   };
+}
+
+function listaGestores_(comps) {
+  const out = [{ email: propietario_(), origen: 'propietario' }];
+  comps.forEach(function (c) { if (esJunta_(c.cargo)) out.push({ email: c.email, origen: 'cargo', cargo: c.cargo }); });
+  filas_('Gestores').forEach(function (g) { out.push({ email: g.email, origen: 'lista' }); });
+  const vistos = {};
+  return out.filter(function (g) { if (vistos[g.email]) return false; vistos[g.email] = true; return true; });
 }
 
 function vePartitura_(vozPartitura, vozComp) {
@@ -181,6 +206,8 @@ function guardarFicha_(req, yo) {
   const prev = filas_('Componentes').filter(function (c) { return c.email === email; })[0];
   if (!prev && !yo.gestor) throw new Error('No estás dado de alta');
   fila.alta = prev ? prev.alta : ahora_();
+  if (yo.gestor && CARGOS.indexOf(f.cargo) >= 0) fila.cargo = f.cargo;
+  else fila.cargo = prev && prev.cargo ? prev.cargo : 'Componente';
   upsert_('Componentes', ['email'], fila);
   return fila;
 }
@@ -265,7 +292,7 @@ function altas_(req) {
     const email = String(raw).trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) return;
     nuevos.push(email);
-    upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', alta: ahora_(), actualizado: ahora_() });
+    upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', alta: ahora_(), actualizado: ahora_() });
   });
   return nuevos;
 }
