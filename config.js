@@ -4,5 +4,5 @@ window.APP_CONFIG = {
   // ID de cliente OAuth de Google (termina en .apps.googleusercontent.com)
   CLIENT_ID: '1004009253105-g4vsfguodrcv44rplu1gc0kr70mtbmjf.apps.googleusercontent.com',
   // URL de la aplicación web de Apps Script (termina en /exec)
-  API_URL: 'https://script.google.com/macros/s/AKfycbyPY83H1fI0ds3cIUotrxhZGWrDrvvCKhYGIBdowMSMM_UpRtf93zRLfpyuNg8przAhbg/exec'
+  API_URL: 'https://script.google.com/macros/s/AKfycbzoK43bYjPnoNj7Mt_azNdcV19nGLyu3gmreLRpyfKzkL4VICP7OTAdltTVbVBvvLwoBA/exec'
 };
