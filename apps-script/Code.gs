@@ -30,7 +30,7 @@ const SINPART = 'Banderín – escoltas';
 const VOCES = VIENTO.concat(PERC, [SINPART]);
 const TODAS = 'Todas las voces';
 const GPERC = 'Percusión';
-const CARGOS = ['Componente', 'Presidente/a', 'Vicepresidente/a', 'Secretario/a', 'Tesorero/a', 'Vocal', 'Director/a musical', 'Otro cargo de junta'];
+const CARGOS = ['Componente', 'Presidente', 'Vicepresidente', 'Secretario/RRSS', 'Tesorero', 'Protocolo', 'Comunicación', 'Uniformidad', 'Instrumentos', 'Dirección Musical'];
 function esJunta_(c) { return !!c && c !== 'Componente' && CARGOS.indexOf(c) >= 0; }
 const ESTADOS = { p: 'Presente', f: 'Falta', j: 'Justificada' };
 
