@@ -140,8 +140,9 @@ function propietario_() {
 function quienSoy_(email) {
   const fila = filas_('Componentes').filter(function (c) { return c.email === email; })[0];
   const comp = !!fila;
-  const gest = email === propietario_() || (comp && esJunta_(fila.cargo)) || filas_('Gestores').some(function (g) { return g.email === email; });
-  return { email: email, gestor: gest, acceso: gest || comp };
+  const gest = email === propietario_() || filas_('Gestores').some(function (g) { return g.email === email; });
+  const junta = comp && esJunta_(fila.cargo);
+  return { email: email, gestor: gest, junta: junta, ver: gest || junta, acceso: gest || comp };
 }
 
 /* ------------------------------------------------------------------ */
@@ -156,17 +157,17 @@ function cargar_(req, yo) {
   let resp = filas_('Respuestas');
   let asis = filas_('Asistencia');
   let miembros = comps;
-  if (!yo.gestor) {
+  if (!yo.ver) {
     partituras = partituras.filter(function (p) { return vePartitura_(p.voz, mia.voz); });
     resp = resp.filter(function (r) { return r.email === yo.email; });
     asis = asis.filter(function (a) { return a.email === yo.email; });
     miembros = [mia];
   }
   return {
-    yo: { email: yo.email, gestor: yo.gestor, propietario: yo.email === propietario_() },
+    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, propietario: yo.email === propietario_() },
     cfg: cfg,
     miembros: miembros,
-    gestores: yo.gestor ? listaGestores_(comps) : [],
+    gestores: yo.ver ? listaGestores_(comps) : [],
     eventos: filas_('Eventos').map(function (e) { e.voces = e.voces ? e.voces.split('|') : []; return e; }),
     respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo }; }),
     asistencia: asis.map(function (a) { return { eventoId: a.eventoId, email: a.email, v: { Presente: 'p', Falta: 'f', Justificada: 'j' }[a.estado] }; }),
@@ -177,7 +178,6 @@ function cargar_(req, yo) {
 
 function listaGestores_(comps) {
   const out = [{ email: propietario_(), origen: 'propietario' }];
-  comps.forEach(function (c) { if (esJunta_(c.cargo)) out.push({ email: c.email, origen: 'cargo', cargo: c.cargo }); });
   filas_('Gestores').forEach(function (g) { out.push({ email: g.email, origen: 'lista' }); });
   const vistos = {};
   return out.filter(function (g) { if (vistos[g.email]) return false; vistos[g.email] = true; return true; });
