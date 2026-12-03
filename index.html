@@ -187,7 +187,7 @@ const SINPART='Banderín – escoltas';
 const GPERC='Percusión';
 const VOCES_DEF=[...VIENTO,...PERC,SINPART];
 const TODAS='Todas las voces';
-const MOTIVOS=['Trabajo','Estudios','Enfermedad','Motivo familiar','Viaje','Otro'];
+const MOTIVOS=['Médico','Trabajo','Estudios','Motivo familiar','Viaje','Otro'];
 const VIEWS_G=[['inicio','Inicio'],['calendario','Calendario'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha'],['ajustes','Ajustes']];
 const VIEWS_C=[['inicio','Inicio'],['calendario','Calendario'],['partituras','Mis partituras'],['mi-ficha','Mi ficha']];
 const CFG=window.APP_CONFIG||{};
@@ -429,7 +429,7 @@ function openEv(id){
  if(pv&&!pasado(e)){
   h+=`<div class="pan"><b>Tu respuesta:</b> ${r?.e==='si'?'<span class="st si">✓ Asistirás</span>':r?.e==='no'?`<span class="st no">✕ No asistirás</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>'}
   <div class="acts" style="margin-top:10px"><button class="btn ok" data-act="si" data-id="${esc(id)}">Asistiré</button><button class="btn ko" data-act="no-form" data-id="${esc(id)}">No podré asistir</button></div>
-  <form id="nof" hidden style="margin-top:14px" data-id="${esc(id)}"><label for="nomot">Motivo</label><select id="nomot" required>${MOTIVOS.map(m=>`<option${r?.t===m?' selected':''}>${m}</option>`).join('')}</select><label for="notxt" style="margin-top:10px">Explica brevemente el motivo *</label><textarea id="notxt" required>${esc(r?.m||'')}</textarea><div class="acts"><button class="btn pri">Enviar ausencia justificada</button></div></form></div>`;
+  <form id="nof" hidden style="margin-top:14px" data-id="${esc(id)}"><label for="nomot">Motivo de la ausencia *</label><select id="nomot" required><option value="">Elige el motivo…</option>${MOTIVOS.map(m=>`<option${r?.t===m?' selected':''}>${m}</option>`).join('')}</select><label for="notxt" style="margin-top:10px">Explica brevemente el motivo *</label><textarea id="notxt" required>${esc(r?.m||'')}</textarea><div class="acts"><button class="btn pri">Enviar ausencia justificada</button></div></form></div>`;
  }else if(!pv&&!S.gestor)h+='<p class="mut">Tu voz no está convocada a este evento.</p>';
  else if(pasado(e)&&!S.gestor){const v=S.ctl[id]?.[S.uid];h+=`<p class="mut">Evento finalizado${v?' · registrado como '+({p:'presente',f:'falta',j:'falta justificada'}[v]):''}.</p>`}
  if(S.gestor){const c=cuenta(e);h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button><button class="btn" data-act="edit-ev" data-id="${esc(id)}">Editar</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
@@ -473,10 +473,10 @@ document.addEventListener('click',async ev=>{
  if(a==='edit-ev'){openEvForm(id);return}
  if(a==='mes'){const d=+b.dataset.d;const m=S.mes||new Date();S.mes=d?new Date(m.getFullYear(),m.getMonth()+d,1):new Date(new Date().getFullYear(),new Date().getMonth(),1);render(true);return}
  if(a==='si'||a==='no'){
-  if(a==='no'){openEv(id);const f=$('#nof');if(f){f.hidden=false;$('#notxt').focus()}return}
+  if(a==='no'){openEv(id);const f=$('#nof');if(f){f.hidden=false;$('#nomot').focus()}return}
   (S.resp[S.uid]=S.resp[S.uid]||{})[id]={e:'si'};
   close();render(true);enviar('responder',{eventoId:id,e:'si'},'Asistencia confirmada').catch(()=>{});return}
- if(a==='no-form'){const f=$('#nof');f.hidden=false;$('#notxt').focus();return}
+ if(a==='no-form'){const f=$('#nof');f.hidden=false;$('#nomot').focus();return}
  if(a==='del-ev'){if(!await ask('¿Eliminar este evento?'))return;delete S.ev[id];render(true);enviar('borrarEvento',{id},'Evento eliminado').catch(()=>{});return}
  if(a==='ir-asis'){S.asisEv=id;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}
  if(a==='mark'){const u=b.dataset.u,v=b.dataset.v;const m=(S.ctl[S.asisEv]=S.ctl[S.asisEv]||{});const nv=m[u]===v?'':v;if(nv)m[u]=nv;else delete m[u];render(true);enviar('marcar',{eventoId:S.asisEv,marcas:[{email:u,v:nv}]}).catch(()=>{});return}
@@ -507,8 +507,8 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',async e=>{
  e.preventDefault();const f=e.target;
- if(f.id==='nof'){const id=f.dataset.id,m=$('#notxt').value.trim();if(!m){toast('Indica el motivo de la ausencia');return}
-  const t=$('#nomot').value;(S.resp[S.uid]=S.resp[S.uid]||{})[id]={e:'no',t,m:m.slice(0,500)};close();render(true);enviar('responder',{eventoId:id,e:'no',t,m:m.slice(0,500)},'Ausencia comunicada a la junta').catch(()=>{});return}
+ if(f.id==='nof'){const id=f.dataset.id,t=$('#nomot').value,m=$('#notxt').value.trim();if(!t){toast('Elige el motivo de la ausencia');$('#nomot').focus();return}if(!m){toast('Explica brevemente el motivo');$('#notxt').focus();return}
+(S.resp[S.uid]=S.resp[S.uid]||{})[id]={e:'no',t,m:m.slice(0,500)};close();render(true);enviar('responder',{eventoId:id,e:'no',t,m:m.slice(0,500)},'Ausencia comunicada a la junta').catch(()=>{});return}
  if(f.id==='fm'||f.id==='fg'){const uid=f.id==='fm'?S.uid:f.dataset.uid;const o=leerFicha(f);if(!o.nombre||!o.voz){toast('Nombre y voz son obligatorios');return}
   S.mi[uid]={...(S.mi[uid]||{}),...o,email:uid};S.dirty=false;if(f.id==='fg')close();render(true);enviar('guardarFicha',{email:uid,ficha:o},'Ficha guardada').catch(()=>{});return}
  if(f.id==='evf'){const id=f.dataset.id;const g=k=>$(k).value.trim();
