@@ -191,6 +191,10 @@ const CARGOS=['Componente','Presidente','Vicepresidente','Secretario/RRSS','Teso
 const esJunta=c=>!!c&&c!=='Componente'&&CARGOS.includes(c);
 const sinCorreo=id=>/^sin-correo-/.test(id||'');
 const muestraId=id=>sinCorreo(id)?'Sin correo · lo gestiona la junta':id;
+const edadEn=(nac,fecha)=>{const n=/^(\d{4})-(\d{2})-(\d{2})$/.exec(nac||''),f=/^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha||'');if(!n||!f)return null;let a=f[1]-n[1];if(f[2]+f[3]<n[2]+n[3])a--;return a};
+const esMenor=(uid,fecha)=>{const a=edadEn(S.mi[uid]?.nacimiento,fecha);return a!==null&&a<18};
+const TR={bus:'Bus de la banda',propio:'Por sus medios'};
+function camposActuacion(uid,e,r,p,req){const men=esMenor(uid,e.fecha),sabe=edadEn(S.mi[uid]?.nacimiento,e.fecha)!==null;return `<fieldset style="margin-top:12px"><legend>Transporte *</legend><div class="radios"><label><input type="radio" name="${p}-tr" value="bus"${r?.tr==='bus'?' checked':''}${req?' required':''}> Bus de la banda</label><label><input type="radio" name="${p}-tr" value="propio"${r?.tr==='propio'?' checked':''}> Por mis medios</label></div></fieldset>${men||!sabe?`<label for="${p}-ac" style="margin-top:12px">${men?'Nombre del acompañante (menor de edad) *':'Si es menor de edad, nombre del acompañante'}</label><input type="text" id="${p}-ac" value="${esc(r?.ac||'')}"${men&&req?' required':''}>`:''}`}
 const cargoDe=id=>S.mi[id]?.cargo||'Componente';
 const MOTIVOS=['Médico','Trabajo','Estudios','Motivo familiar','Viaje','Otro'];
 const VIEWS_G=[['inicio','Inicio'],['calendario','Calendario'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha'],['ajustes','Ajustes']];
@@ -249,7 +253,7 @@ function aplicar(d){
  S.uid=d.yo.email;S.gestor=!!d.yo.gestor;S.junta=!!d.yo.junta;S.ver=S.gestor||S.junta;S.prop=!!d.yo.propietario;S.cfg=d.cfg||{};S.hoja=/^https:\/\//.test(d.hoja||'')?d.hoja:'';S.gest=(d.gestores||[]).map(g=>typeof g==='string'?{email:g,origen:'lista'}:g);
  S.ev={};for(const e of d.eventos||[])S.ev[e.id]=e;
  S.mi={};for(const m of d.miembros||[])if(m.email)S.mi[m.email]=m;
- S.resp={};for(const r of d.respuestas||[])(S.resp[r.email]=S.resp[r.email]||{})[r.eventoId]={e:r.e,t:r.t,m:r.m};
+ S.resp={};for(const r of d.respuestas||[])(S.resp[r.email]=S.resp[r.email]||{})[r.eventoId]={e:r.e,t:r.t,m:r.m,tr:r.tr,ac:r.ac};
  S.ctl={};for(const a of d.asistencia||[])if(a.v)(S.ctl[a.eventoId]=S.ctl[a.eventoId]||{})[a.email]=a.v;
  S.part={};for(const p of d.partituras||[])S.part[p.id]={...p,bytes:+p.bytes||0};
  applyCfg();
@@ -283,7 +287,7 @@ function dblock(e,cls=''){const d=pdate(e.fecha);return `<div class="dblock t-${
 function stMine(e){
  if(!conv(e,miVoz()))return '<span class="st mut">No convocado</span>';
  const r=resp(S.uid,e.id);
- if(r?.e==='si')return '<span class="st si">✓ Asistiré</span>';
+ if(r?.e==='si')return `<span class="st si">✓ Asistiré${r.tr?' · '+(r.tr==='bus'?'Bus':'Medios propios'):''}</span>`;
  if(r?.e==='no')return '<span class="st no">✕ No asistiré</span>';
  return pasado(e)?'<span class="st mut">Sin respuesta</span>':'<span class="st pe">Pendiente de responder</span>';
 }
@@ -398,9 +402,9 @@ V.asistencia=()=>{
  const rows=c.ids.map(u=>({u,voz:S.mi[u]?.voz||''})).sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)||nombre(a.u).localeCompare(nombre(b.u),'es'));
  const np=rows.filter(r=>mk[r.u]==='p').length,nf=rows.filter(r=>mk[r.u]==='f').length,nj=rows.filter(r=>mk[r.u]==='j').length;
  let h=`<div class="head"><div><h2>Asistencia</h2></div><div class="sp"></div><select class="flt" id="aev" aria-label="Evento" style="width:auto;max-width:100%">${[...all].reverse().map(x=>`<option value="${esc(x.id)}"${x.id===e.id?' selected':''}>${esc(fCorta(x.fecha))} · ${esc(x.titulo||TIPO[x.tipo])}</option>`).join('')}</select></div>`;
- h+=`<div class="tiles"><div class="tile"><b>${c.tot}</b><span>Convocados</span></div><div class="tile"><b style="color:var(--ok)">${c.si}</b><span>Confirman</span></div><div class="tile"><b style="color:var(--ko)">${c.no}</b><span>No asistirán</span></div><div class="tile"><b style="color:var(--wa)">${c.pe}</b><span>Sin respuesta</span></div><div class="tile"><b>${np}</b><span>Presentes</span></div><div class="tile"><b>${nf} / ${nj}</b><span>Faltas / justificadas</span></div></div>`;
- h+=`<div class="pan"><div class="head" style="margin-bottom:8px"><h3>${esc(e.titulo||TIPO[e.tipo])} · ${esc(fLarga(e.fecha))}</h3><div class="sp"></div>${S.gestor?'<button class="btn sm" data-act="bulk-p">Confirmados → presentes</button><button class="btn sm" data-act="csv-asis">Exportar CSV</button>':''}</div>`;
- h+=rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th>Respuesta</th><th>Control real</th></tr></thead><tbody>${rows.map(({u,voz})=>{const r=resp(u,e.id);const v=mk[u];return `<tr><td><b>${esc(nombre(u))}</b></td><td>${esc(voz||'—')}</td><td>${r?.e==='si'?'<span class="st si">✓ Asistirá</span>':r?.e==='no'?`<span class="st no">✕ No asistirá</span><br><span class="mut" style="font-size:14px">${esc(r.t||'')}${r.m?': '+esc(r.m):''}</span>`:'<span class="st pe">Sin respuesta</span>'}${S.gestor&&!pasado(e)?`<br><button class="lnk" style="color:var(--mut)" data-act="resp-por" data-u="${esc(u)}">${r?'Cambiar respuesta':'Registrar respuesta'}</button>`:''}</td><td>${S.gestor?`<span class="seg">${[['p','Presente'],['f','Falta'],['j','Justificada']].map(([k,t])=>`<button class="btn sm" data-act="mark" data-u="${esc(u)}" data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join('')}</span>`:`<span class="st ${v==='p'?'si':v==='f'?'no':v==='j'?'pe':'mut'}">${{p:'Presente',f:'Falta',j:'Justificada'}[v]||'Sin marcar'}</span>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay componentes convocados con ficha para este evento.</p>';
+ h+=`<div class="tiles"><div class="tile"><b>${c.tot}</b><span>Convocados</span></div><div class="tile"><b style="color:var(--ok)">${c.si}</b><span>Confirman</span></div><div class="tile"><b style="color:var(--ko)">${c.no}</b><span>No asistirán</span></div><div class="tile"><b style="color:var(--wa)">${c.pe}</b><span>Sin respuesta</span></div><div class="tile"><b>${np}</b><span>Presentes</span></div><div class="tile"><b>${nf} / ${nj}</b><span>Faltas / justificadas</span></div>${e.tipo==='actuacion'?`<div class="tile"><b>${c.ids.filter(u=>resp(u,e.id)?.tr==='bus').length}</b><span>Necesitan bus</span></div>`:''}</div>`;
+ h+=`<div class="pan"><div class="head" style="margin-bottom:8px"><h3>${esc(e.titulo||TIPO[e.tipo])} · ${esc(fLarga(e.fecha))}</h3><div class="sp"></div>${S.gestor?`${e.tipo==='actuacion'?'<button class="btn sm pri" data-act="xlsx">Resumen Excel</button>':''}<button class="btn sm" data-act="bulk-p">Confirmados → presentes</button><button class="btn sm" data-act="csv-asis">Exportar CSV</button>`:''}</div>`;
+ h+=rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th>Respuesta</th><th>Control real</th></tr></thead><tbody>${rows.map(({u,voz})=>{const r=resp(u,e.id);const v=mk[u];return `<tr><td><b>${esc(nombre(u))}</b></td><td>${esc(voz||'—')}</td><td>${r?.e==='si'?`<span class="st si">✓ Asistirá</span>${r.tr?`<br><span class="mut" style="font-size:14px">${TR[r.tr]}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:''}`:r?.e==='no'?`<span class="st no">✕ No asistirá</span><br><span class="mut" style="font-size:14px">${esc(r.t||'')}${r.m?': '+esc(r.m):''}</span>`:'<span class="st pe">Sin respuesta</span>'}${S.gestor&&!pasado(e)?`<br><button class="lnk" style="color:var(--mut)" data-act="resp-por" data-u="${esc(u)}">${r?'Cambiar respuesta':'Registrar respuesta'}</button>`:''}</td><td>${S.gestor?`<span class="seg">${[['p','Presente'],['f','Falta'],['j','Justificada']].map(([k,t])=>`<button class="btn sm" data-act="mark" data-u="${esc(u)}" data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join('')}</span>`:`<span class="st ${v==='p'?'si':v==='f'?'no':v==='j'?'pe':'mut'}">${{p:'Presente',f:'Falta',j:'Justificada'}[v]||'Sin marcar'}</span>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay componentes convocados con ficha para este evento.</p>';
  h+='</div>';
  const ms=mis().map(m=>({m,s:statsDe(m.id)})).filter(x=>x.s.t).sort((a,b)=>b.s.pct-a.s.pct);
  h+=`<div class="pan"><h3>Asistencia acumulada por componente</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Cuenta los eventos pasados en los que se ha pasado lista.</p>${ms.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th class="n">Presente</th><th class="n">Faltas</th><th class="n">Justif.</th><th>%</th></tr></thead><tbody>${ms.map(({m,s})=>`<tr><td>${esc(nombre(m.id))}</td><td>${esc(m.voz||'—')}</td><td class="n">${s.p}</td><td class="n">${s.f}</td><td class="n">${s.j}</td><td><div style="display:flex;gap:8px;align-items:center"><div class="meter" style="flex:1"><i style="width:${s.pct}%"></i></div><span class="n" style="width:3em">${s.pct}%</span></div></td></tr>`).join('')}</tbody></table></div>`:'<p class="mut">Aún no se ha pasado lista en ningún evento.</p>'}</div>`;
@@ -434,13 +438,13 @@ function openEv(id){
  const r=resp(S.uid,id),pv=conv(e,miVoz());
  let h=`<span class="tag t-${esc(e.tipo)}">${esc(TIPO[e.tipo]||'Evento')}</span><h2>${esc(e.titulo||TIPO[e.tipo])}</h2><dl class="kv"><dt>Fecha</dt><dd>${esc(cap(fLarga(e.fecha)))}</dd><dt>Hora</dt><dd>${esc(e.hora||'—')}${e.horaFin?' – '+esc(e.horaFin):''}</dd>${e.lugar?`<dt>Lugar</dt><dd>${esc(e.lugar)}</dd>`:''}${e.uniformidad?`<dt>Uniformidad</dt><dd>${esc(e.uniformidad)}</dd>`:''}<dt>Convoca a</dt><dd>${Array.isArray(e.voces)&&e.voces.length?esc(e.voces.join(', ')):'Toda la agrupación'}</dd>${e.notas?`<dt>Notas</dt><dd style="white-space:pre-line">${esc(e.notas)}</dd>`:''}</dl>`;
  if(pv&&!pasado(e)){
-  h+=`<div class="pan"><b>Tu respuesta:</b> ${r?.e==='si'?'<span class="st si">✓ Asistirás</span>':r?.e==='no'?`<span class="st no">✕ No asistirás</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>'}
-  <div class="acts" style="margin-top:10px"><button class="btn ok" data-act="si" data-id="${esc(id)}">Asistiré</button><button class="btn ko" data-act="no-form" data-id="${esc(id)}">No podré asistir</button></div>
+  h+=`<div class="pan"><b>Tu respuesta:</b> ${r?.e==='si'?`<span class="st si">✓ Asistirás${r.tr?' · '+TR[r.tr]:''}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:r?.e==='no'?`<span class="st no">✕ No asistirás</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>'}
+  <div class="acts" style="margin-top:10px"><button class="btn ok" data-act="${e.tipo==='actuacion'?'si-form':'si'}" data-id="${esc(id)}">Asistiré</button><button class="btn ko" data-act="no-form" data-id="${esc(id)}">No podré asistir</button></div>${e.tipo==='actuacion'?`<form id="sif" hidden style="margin-top:6px" data-id="${esc(id)}">${camposActuacion(S.uid,e,r,'si',true)}<div class="acts"><button class="btn pri">Confirmar asistencia</button></div></form>`:''}
   <form id="nof" hidden style="margin-top:14px" data-id="${esc(id)}"><label for="nomot">Motivo de la ausencia *</label><select id="nomot" required><option value="">Elige el motivo…</option>${MOTIVOS.map(m=>`<option${r?.t===m?' selected':''}>${m}</option>`).join('')}</select><label for="notxt" style="margin-top:10px">Explica brevemente el motivo *</label><textarea id="notxt" required>${esc(r?.m||'')}</textarea><div class="acts"><button class="btn pri">Enviar ausencia justificada</button></div></form></div>`;
  }else if(!pv&&!S.gestor)h+='<p class="mut">Tu voz no está convocada a este evento.</p>';
  else if(pasado(e)&&!S.gestor){const v=S.ctl[id]?.[S.uid];h+=`<p class="mut">Evento finalizado${v?' · registrado como '+({p:'presente',f:'falta',j:'falta justificada'}[v]):''}.</p>`}
  if(S.junta&&!S.gestor)h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Ver asistencia</button></div></div>`;
- if(S.gestor){const c=cuenta(e);h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button><button class="btn" data-act="edit-ev" data-id="${esc(id)}">Editar</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
+ if(S.gestor){const c=cuenta(e);h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button>${e.tipo==='actuacion'?`<button class="btn" data-act="xlsx" data-id="${esc(id)}">Resumen Excel</button>`:''}<button class="btn" data-act="edit-ev" data-id="${esc(id)}">Editar</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
  modal(h);
 }
 function openEvForm(id,fecha){
@@ -469,6 +473,53 @@ function csv(name,rows){
 }
 const b64=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(f)});
 
+/* ---------- resumen Excel de una actuación ---------- */
+function cargarExcelJS(){return window.ExcelJS?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+async function resumenExcel(evId){
+ const ev=S.ev[evId];if(!ev)return;
+ toast('Preparando el Excel…');
+ try{await cargarExcelJS()}catch{toast('No se pudo cargar el generador de Excel. Comprueba la conexión.');return}
+ const e={id:evId,...ev},ids=cuenta(e).ids;
+ const ord=(a,b)=>vozOrd(S.mi[a]?.voz)-vozOrd(S.mi[b]?.voz)||nombre(a).localeCompare(nombre(b),'es');
+ const si=ids.filter(u=>resp(u,evId)?.e==='si').sort(ord),no=ids.filter(u=>resp(u,evId)?.e==='no').sort(ord),pe=ids.filter(u=>!resp(u,evId)).sort(ord);
+ const bus=si.filter(u=>resp(u,evId).tr==='bus'),prop=si.filter(u=>resp(u,evId).tr==='propio');
+ const tel=u=>S.mi[u]?.telefono||'';
+ const wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
+ const ws=wb.addWorksheet('Resumen',{pageSetup:{paperSize:9,orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+ ws.columns=[{width:5},{width:32},{width:20},{width:20},{width:34},{width:16}];
+ const F='Arial',dark='FF181A1F',light='FFF3F4F6',line={style:'thin',color:{argb:'FFD0D3D8'}};
+ let r=1;
+ const fila=(vals,o={})=>{const row=ws.getRow(r++);vals.forEach((v,i)=>{const c=row.getCell(i+1);c.value=v;c.font={name:F,size:o.size||11,bold:!!o.bold,color:o.color?{argb:o.color}:undefined};if(o.fill)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:o.fill}};if(o.border)c.border={top:line,bottom:line,left:line,right:line};c.alignment={vertical:'middle',wrapText:true}});return row};
+ const titulo=(t)=>{const row=fila([t,'','','','',''],{bold:true,color:light,fill:dark,size:12});ws.mergeCells(r-1,1,r-1,6);row.height=22};
+ const cab=(vals)=>fila(vals,{bold:true,fill:'FFE5E7EB',border:true});
+ const vacio=(t)=>{fila(['',t],{color:'FF6B7280'});ws.mergeCells(r-1,2,r-1,6)};
+ fila([(S.cfg.nombre||'Agrupación Musical Cautivo')+' · '+(e.titulo||TIPO[e.tipo])],{bold:true,size:16});ws.mergeCells(1,1,1,6);
+ fila([cap(fLarga(e.fecha))+(e.hora?' · '+e.hora+(e.horaFin?'–'+e.horaFin:''):'')]);ws.mergeCells(2,1,2,6);
+ fila([[e.lugar?'Lugar: '+e.lugar:'',e.uniformidad?'Uniformidad: '+e.uniformidad:''].filter(Boolean).join(' · ')]);ws.mergeCells(3,1,3,6);
+ r++;
+ fila(['','Convocados',ids.length],{bold:true});fila(['','Asisten',si.length]);fila(['','  · Bus de la banda',bus.length]);fila(['','  · Por sus medios',prop.length]);fila(['','No asisten',no.length]);fila(['','Sin respuesta',pe.length]);
+ fila(['','Resumen generado el '+new Date().toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})],{color:'FF6B7280',size:9});ws.mergeCells(r-1,2,r-1,6);
+ r++;
+ titulo(`ASISTEN (${si.length})`);cab(['Nº','Nombre y apellidos','Voz','Transporte','Acompañante (menores)','Teléfono']);
+ si.forEach((u,i)=>{const x=resp(u,evId);fila([i+1,nombre(u),S.mi[u]?.voz||'',{bus:'Bus de la banda',propio:'Por sus medios'}[x.tr]||'',x.ac||'',tel(u)],{border:true})});if(!si.length)vacio('Nadie ha confirmado todavía.');
+ r++;
+ const conAc=bus.filter(u=>resp(u,evId).ac).length;
+ titulo(`NECESITAN BUS (${bus.length})`);cab(['Nº','Nombre y apellidos','Voz','','Acompañante (menores)','Teléfono']);
+ bus.forEach((u,i)=>{const x=resp(u,evId);fila([i+1,nombre(u),S.mi[u]?.voz||'','',x.ac||'',tel(u)],{border:true})});if(!bus.length)vacio('Nadie necesita bus.');
+ if(conAc){fila(['',conAc===1?'1 de ellos es menor y lleva acompañante.':`${conAc} de ellos son menores y llevan acompañante.`],{color:'FF6B7280'});ws.mergeCells(r-1,2,r-1,6)}
+ r++;
+ titulo(`NO ASISTEN (${no.length})`);cab(['Nº','Nombre y apellidos','Voz','Motivo','Explicación','']);
+ no.forEach((u,i)=>{const x=resp(u,evId);fila([i+1,nombre(u),S.mi[u]?.voz||'',x.t||'',x.m||'',''],{border:true})});if(!no.length)vacio('Nadie ha comunicado ausencia.');
+ r++;
+ titulo(`SIN RESPUESTA (${pe.length})`);cab(['Nº','Nombre y apellidos','Voz','','','Teléfono']);
+ pe.forEach((u,i)=>{fila([i+1,nombre(u),S.mi[u]?.voz||'','','',tel(u)],{border:true})});if(!pe.length)vacio('Han respondido todos.');
+ ws.views=[{showGridLines:false}];
+ const buf=await wb.xlsx.writeBuffer();
+ const nom=`Resumen ${e.fecha} ${(e.titulo||TIPO[e.tipo]||'evento')}`.replace(/[^\p{L}\p{N} ._-]/gu,'').slice(0,80)+'.xlsx';
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=nom;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
+ toast('Excel descargado');
+}
+
 /* ---------- events ---------- */
 document.addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-act]');if(!b)return;
@@ -482,15 +533,18 @@ document.addEventListener('click',async ev=>{
  if(a==='mes'){const d=+b.dataset.d;const m=S.mes||new Date();S.mes=d?new Date(m.getFullYear(),m.getMonth()+d,1):new Date(new Date().getFullYear(),new Date().getMonth(),1);render(true);return}
  if(a==='si'||a==='no'){
   if(a==='no'){openEv(id);const f=$('#nof');if(f){f.hidden=false;$('#nomot').focus()}return}
+  if(S.ev[id]?.tipo==='actuacion'){openEv(id);const f=$('#sif');if(f){f.hidden=false;$('#nof').hidden=true}return}
   (S.resp[S.uid]=S.resp[S.uid]||{})[id]={e:'si'};
   close();render(true);enviar('responder',{eventoId:id,e:'si'},'Asistencia confirmada').catch(()=>{});return}
- if(a==='no-form'){const f=$('#nof');f.hidden=false;$('#nomot').focus();return}
+ if(a==='si-form'){$('#sif').hidden=false;$('#nof').hidden=true;return}
+ if(a==='xlsx'){resumenExcel(id||S.asisEv);return}
+ if(a==='no-form'){const f=$('#nof');f.hidden=false;const sf=$('#sif');if(sf)sf.hidden=true;$('#nomot').focus();return}
  if(a==='del-ev'){if(!await ask('¿Eliminar este evento?'))return;delete S.ev[id];render(true);enviar('borrarEvento',{id},'Evento eliminado').catch(()=>{});return}
  if(a==='ir-asis'){S.asisEv=id;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}
  if(a==='mark'){const u=b.dataset.u,v=b.dataset.v;const m=(S.ctl[S.asisEv]=S.ctl[S.asisEv]||{});const nv=m[u]===v?'':v;if(nv)m[u]=nv;else delete m[u];render(true);enviar('marcar',{eventoId:S.asisEv,marcas:[{email:u,v:nv}]}).catch(()=>{});return}
  if(a==='bulk-p'){const e={id:S.asisEv,...S.ev[S.asisEv]};const m=(S.ctl[S.asisEv]=S.ctl[S.asisEv]||{});const marcas=[];for(const u of cuenta(e).ids)if(resp(u,e.id)?.e==='si'&&!m[u]){m[u]='p';marcas.push({email:u,v:'p'})}render(true);if(!marcas.length){toast('No hay confirmados sin marcar');return}enviar('marcar',{eventoId:e.id,marcas},marcas.length+' marcados como presentes').catch(()=>{});return}
  if(a==='ver-comp'){const m=S.mi[id]||{};if(!S.gestor){const yr=new Date().getFullYear();const fila=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:'';modal(`<h2>${esc(nombre(id))}</h2><p class="mut">${esc(muestraId(id))}${statsDe(id).t?' · asistencia '+statsDe(id).pct+'%':''}</p><dl class="kv">${fila('Cargo',m.cargo||'Componente')}${fila('Voz',m.voz)}${fila('Año de ingreso',m.ingreso?m.ingreso+' ('+(yr-m.ingreso)+' años)':'')}${fila('Teléfono',m.telefono)}${fila('Correo de contacto',m.emailContacto)}${fila('Localidad',m.localidad)}${fila('Chaqueta',m.chaqueta==='cesion'?'En cesión'+(m.talla?' · talla '+m.talla:''):m.chaqueta==='propiedad'?'En propiedad'+(m.talla?' · talla '+m.talla:''):'')}${fila('Instrumento',m.instrumento==='cesion'?'En cesión':m.instrumento==='propiedad'?'En propiedad':'')}${fila('Detalle instrumento',m.instdesc)}${fila('Emergencia',m.emergencia)}</dl><p class="mut" style="font-size:14px">Vista de consulta. Solo los gestores pueden modificar fichas.</p>`);return}modal(`<h2>${esc(nombre(id))}</h2><p class="mut">${esc(muestraId(id))}${statsDe(id).t?' · asistencia '+statsDe(id).pct+'%':''}${m.nombre?'':' · aún no ha rellenado su ficha'}</p>${fichaForm(m,'fg').replace('<form ','<form data-uid="'+esc(id)+'" ')}<div class="acts" style="border-top:1px solid var(--line);padding-top:14px"><button class="btn ko" data-act="baja" data-id="${esc(id)}">Dar de baja</button></div>`);return}
- if(a==='resp-por'){const u=b.dataset.u,r=resp(u,S.asisEv)||{};modal(`<h2>Respuesta de ${esc(nombre(u))}</h2><p class="mut">${esc(S.ev[S.asisEv]?.titulo||'')} · ${esc(fCorta(S.ev[S.asisEv]?.fecha||''))}. Regístrala si te la ha comunicado por otra vía.</p><form id="rpf" data-u="${esc(u)}"><div class="radios" style="margin:8px 0 14px"><label><input type="radio" name="rp" value="si"${r.e!=='no'?' checked':''}> Asistirá</label><label><input type="radio" name="rp" value="no"${r.e==='no'?' checked':''}> No asistirá</label></div><label for="rp-t">Motivo (si no asiste)</label><select id="rp-t"><option value="">Elige el motivo…</option>${MOTIVOS.map(m=>`<option${r.t===m?' selected':''}>${m}</option>`).join('')}</select><label for="rp-m" style="margin-top:10px">Explicación</label><textarea id="rp-m">${esc(r.m||'')}</textarea><div class="acts"><button class="btn pri">Guardar respuesta</button></div></form>`);return}
+ if(a==='resp-por'){const u=b.dataset.u,r=resp(u,S.asisEv)||{};modal(`<h2>Respuesta de ${esc(nombre(u))}</h2><p class="mut">${esc(S.ev[S.asisEv]?.titulo||'')} · ${esc(fCorta(S.ev[S.asisEv]?.fecha||''))}. Regístrala si te la ha comunicado por otra vía.</p><form id="rpf" data-u="${esc(u)}"><div class="radios" style="margin:8px 0 14px"><label><input type="radio" name="rp" value="si"${r.e!=='no'?' checked':''}> Asistirá</label><label><input type="radio" name="rp" value="no"${r.e==='no'?' checked':''}> No asistirá</label></div>${S.ev[S.asisEv]?.tipo==='actuacion'?`<div id="rp-act">${camposActuacion(u,{id:S.asisEv,...S.ev[S.asisEv]},r,'rp',false)}</div>`:''}<label for="rp-t" style="margin-top:12px">Motivo (si no asiste)</label><select id="rp-t"><option value="">Elige el motivo…</option>${MOTIVOS.map(m=>`<option${r.t===m?' selected':''}>${m}</option>`).join('')}</select><label for="rp-m" style="margin-top:10px">Explicación</label><textarea id="rp-m">${esc(r.m||'')}</textarea><div class="acts"><button class="btn pri">Guardar respuesta</button></div></form>`);return}
  if(a==='baja'){if(!await ask('¿Dar de baja a '+nombre(id)+'? Ya no podrá entrar en la app.','Dar de baja'))return;delete S.mi[id];render(true);enviar('baja',{email:id},'Componente dado de baja').catch(()=>{});return}
  if(a==='alta'){modal(`<h2>Dar de alta componentes</h2><p class="mut">Escribe los correos de Google (Gmail) de los nuevos componentes, uno por línea. Cuando entren, rellenarán su ficha. Si alguien no tiene correo, añádelo en el segundo cuadro.</p><form id="altaf"><label for="al-em">Correos de Google</label><textarea id="al-em" placeholder="nombre@gmail.com"></textarea><label for="al-sc" style="margin-top:12px">Sin correo (por ejemplo, menores): nombre y apellidos, uno por línea</label><textarea id="al-sc" placeholder="Lucía Martín Ruiz"></textarea><p class="mut" style="font-size:13px;margin:4px 0 0">No podrán entrar en la app: la junta gestiona su ficha, sus respuestas y su asistencia.</p><label for="al-voz" style="margin-top:12px">Voz o grupo (opcional)</label><select id="al-voz"><option value="">Que la elijan al rellenar su ficha</option>${vozOpts('')}</select><label for="al-cargo" style="margin-top:12px">Cargo</label><select id="al-cargo">${og('Componente',['Componente'],'Componente')}${og('Junta de gobierno',CARGOS.slice(1),'')}</select><div class="acts"><button class="btn pri">Dar de alta</button></div></form>`);return}
  if(a==='dl'){const p=S.part[id];if(p)window.open('https://drive.google.com/uc?export=download&id='+encodeURIComponent(p.fileId),'_blank','noopener');return}
@@ -516,6 +570,8 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',async e=>{
  e.preventDefault();const f=e.target;
+ if(f.id==='sif'){const id=f.dataset.id,ev=S.ev[id];const tr=f.querySelector('input[name=si-tr]:checked')?.value;const ac=($('#si-ac')?.value||'').trim();if(!tr){toast('Indica si vas en el bus de la banda o por tus medios');return}if(esMenor(S.uid,ev.fecha)&&!ac){toast('Indica el nombre del acompañante');$('#si-ac').focus();return}
+  (S.resp[S.uid]=S.resp[S.uid]||{})[id]={e:'si',tr,ac};close();render(true);enviar('responder',{eventoId:id,e:'si',tr,ac},'Asistencia confirmada').catch(()=>{});return}
  if(f.id==='nof'){const id=f.dataset.id,t=$('#nomot').value,m=$('#notxt').value.trim();if(!t){toast('Elige el motivo de la ausencia');$('#nomot').focus();return}if(!m){toast('Explica brevemente el motivo');$('#notxt').focus();return}
 (S.resp[S.uid]=S.resp[S.uid]||{})[id]={e:'no',t,m:m.slice(0,500)};close();render(true);enviar('responder',{eventoId:id,e:'no',t,m:m.slice(0,500)},'Ausencia comunicada a la junta').catch(()=>{});return}
  if(f.id==='fm'||f.id==='fg'){const uid=f.id==='fm'?S.uid:f.dataset.uid;const o=leerFicha(f);if(!o.nombre||!o.voz){toast('Nombre y voz son obligatorios');return}
@@ -541,7 +597,7 @@ document.addEventListener('submit',async e=>{
   upFiles=[];S.dirty=false;render(true);if(ok)toast(ok===1?'Partitura subida':ok+' partituras subidas');return}
  if(f.id==='cfgf'){const c={nombre:$('#cf-nombre').value.trim(),subtitulo:$('#cf-sub').value.trim()};S.cfg={...S.cfg,...c};applyCfg();S.dirty=false;render(true);enviar('guardarConfig',{cfg:c},'Ajustes guardados').catch(()=>{});return}
  if(f.id==='gestf'){const em=$('#gest-em').value.trim();S.dirty=false;enviar('gestores',{email:em},'Gestor añadido').then(cargar).catch(()=>{});return}
- if(f.id==='rpf'){const u=f.dataset.u,e=f.querySelector('input[name=rp]:checked').value,t=$('#rp-t').value,m=$('#rp-m').value.trim();if(e==='no'&&(!t||!m)){toast('Indica el motivo y la explicación');return}const ev=S.asisEv;(S.resp[u]=S.resp[u]||{})[ev]=e==='si'?{e:'si'}:{e:'no',t,m};close();render(true);enviar('responderPor',{email:u,eventoId:ev,e,t,m},'Respuesta registrada').catch(()=>{});return}
+ if(f.id==='rpf'){const u=f.dataset.u,e=f.querySelector('input[name=rp]:checked').value,t=$('#rp-t').value,m=$('#rp-m').value.trim();const ev=S.asisEv,act=S.ev[ev]?.tipo==='actuacion';const tr=f.querySelector('input[name=rp-tr]:checked')?.value||'',ac=($('#rp-ac')?.value||'').trim();if(e==='no'&&(!t||!m)){toast('Indica el motivo y la explicación');return}if(e==='si'&&act&&!tr){toast('Indica si va en el bus o por sus medios');return}if(e==='si'&&act&&esMenor(u,S.ev[ev].fecha)&&!ac){toast('Indica el nombre del acompañante');return}(S.resp[u]=S.resp[u]||{})[ev]=e==='si'?{e:'si',tr,ac}:{e:'no',t,m};close();render(true);enviar('responderPor',{email:u,eventoId:ev,e,t,m,tr,ac},'Respuesta registrada').catch(()=>{});return}
  if(f.id==='altaf'){const emails=$('#al-em').value.split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);const nombres=$('#al-sc').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!emails.length&&!nombres.length){toast('Escribe al menos un correo o un nombre');return}const voz=$('#al-voz').value,cargo=$('#al-cargo').value;close();enviar('altas',{emails,nombres,voz,cargo}).then(n=>{toast(n.length?`${n.length} dado${n.length===1?'':'s'} de alta`:'Esos correos ya estaban dados de alta');cargar()}).catch(()=>{});return}
 });
 

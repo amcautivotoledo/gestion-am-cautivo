@@ -18,7 +18,7 @@ const HOJAS = {
   Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'instdesc', 'obs', 'alta', 'actualizado', 'cargo'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
-  Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha'],
+  Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida'],
   Config: ['clave', 'valor']
@@ -171,7 +171,7 @@ function cargar_(req, yo) {
     miembros: miembros,
     gestores: yo.ver ? listaGestores_(comps) : [],
     eventos: filas_('Eventos').map(function (e) { e.voces = e.voces ? e.voces.split('|') : []; return e; }),
-    respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo }; }),
+    respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo, tr: r.transporte === 'Bus de la banda' ? 'bus' : r.transporte === 'Medios propios' ? 'propio' : '', ac: r.acompanante }; }),
     asistencia: asis.map(function (a) { return { eventoId: a.eventoId, email: a.email, v: { Presente: 'p', Falta: 'f', Justificada: 'j' }[a.estado] }; }),
     partituras: partituras,
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : ''
@@ -220,12 +220,28 @@ function responder_(req, yo) {
   const si = req.e === 'si';
   if (!si && !txt_(req.m)) throw new Error('Indica el motivo');
   const comp = filas_('Componentes').filter(function (c) { return c.email === yo.email; })[0] || {};
+  let tr = '', ac = '';
+  if (si && ev.tipo === 'actuacion') {
+    tr = req.tr === 'bus' ? 'Bus de la banda' : req.tr === 'propio' ? 'Medios propios' : '';
+    if (!tr) throw new Error('Indica si vas en el bus de la banda o por tus medios');
+    ac = txt_(req.ac).slice(0, 120);
+    if (!ac && esMenor_(comp.nacimiento, ev.fecha)) throw new Error('Indica el nombre del acompañante');
+  }
   upsert_('Respuestas', ['eventoId', 'email'], {
+    transporte: tr, acompanante: ac,
     eventoId: ev.id, email: yo.email, evento: ev.fecha + ' · ' + (ev.titulo || ev.tipo),
     componente: ((comp.nombre || '') + ' ' + (comp.apellidos || '')).trim() || yo.email,
     respuesta: si ? 'Asistirá' : 'No asistirá', motivoTipo: si ? '' : txt_(req.t), motivo: si ? '' : txt_(req.m).slice(0, 500), fecha: ahora_()
   });
   return true;
+}
+
+function esMenor_(nacimiento, fecha) {
+  const n = /^(\d{4})-(\d{2})-(\d{2})$/.exec(nacimiento || ''), f = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha || '');
+  if (!n || !f) return false;
+  let edad = Number(f[1]) - Number(n[1]);
+  if (f[2] + f[3] < n[2] + n[3]) edad--;
+  return edad < 18;
 }
 
 function guardarEvento_(req) {
