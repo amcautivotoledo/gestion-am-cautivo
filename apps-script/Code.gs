@@ -15,7 +15,7 @@ const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'instdesc', 'obs', 'alta', 'actualizado', 'cargo'],
+  Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'instdesc', 'obs', 'alta', 'actualizado', 'cargo', 'tutor'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
@@ -101,7 +101,7 @@ function doPost(e) {
 const ACCIONES = {
   cargar: { run: cargar_ },
   guardarFicha: { escribe: true, run: guardarFicha_ },
-  responder: { escribe: true, run: responder_ },
+  responder: { escribe: true, run: responderComo_ },
   responderPor: { escribe: true, gestor: true, run: responderPor_ },
   guardarEvento: { escribe: true, gestor: true, run: guardarEvento_ },
   borrarEvento: { escribe: true, gestor: true, run: borrarEvento_ },
@@ -141,11 +141,13 @@ function propietario_() {
 }
 
 function quienSoy_(email) {
-  const fila = filas_('Componentes').filter(function (c) { return c.email === email; })[0];
+  const comps = filas_('Componentes');
+  const fila = comps.filter(function (c) { return c.email === email; })[0];
   const comp = !!fila;
+  const tut = comps.filter(function (c) { return String(c.tutor || '').trim().toLowerCase() === email; }).map(function (c) { return c.email; });
   const gest = email === propietario_() || filas_('Gestores').some(function (g) { return g.email === email; });
   const junta = comp && esJunta_(fila.cargo);
-  return { email: email, gestor: gest, junta: junta, ver: gest || junta, acceso: gest || comp };
+  return { email: email, gestor: gest, junta: junta, ver: gest || junta, componente: comp, tutelados: tut, acceso: gest || comp || tut.length > 0 };
 }
 
 /* ------------------------------------------------------------------ */
@@ -154,7 +156,8 @@ function quienSoy_(email) {
 function cargar_(req, yo) {
   asignarIdsSinCorreo_();
   const comps = filas_('Componentes');
-  const mia = comps.filter(function (c) { return c.email === yo.email; })[0] || { email: yo.email };
+  const personas = (yo.componente ? [yo.email] : []).concat(yo.tutelados || []);
+  const susVoces = comps.filter(function (c) { return personas.indexOf(c.email) >= 0; }).map(function (c) { return c.voz; });
   const cfg = {};
   filas_('Config').forEach(function (r) { cfg[r.clave] = r.valor; });
   let partituras = filas_('Partituras');
@@ -162,13 +165,13 @@ function cargar_(req, yo) {
   let asis = filas_('Asistencia');
   let miembros = comps;
   if (!yo.ver) {
-    partituras = partituras.filter(function (p) { return vePartitura_(p.voz, mia.voz); });
-    resp = resp.filter(function (r) { return r.email === yo.email; });
-    asis = asis.filter(function (a) { return a.email === yo.email; });
-    miembros = [mia];
+    partituras = partituras.filter(function (p) { return susVoces.some(function (v) { return vePartitura_(p.voz, v); }); });
+    resp = resp.filter(function (r) { return personas.indexOf(r.email) >= 0; });
+    asis = asis.filter(function (a) { return personas.indexOf(a.email) >= 0; });
+    miembros = comps.filter(function (c) { return personas.indexOf(c.email) >= 0; });
   }
   return {
-    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, propietario: yo.email === propietario_() },
+    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_() },
     cfg: cfg,
     miembros: miembros,
     gestores: yo.ver ? listaGestores_(comps) : [],
@@ -199,7 +202,7 @@ const CAMPOS_FICHA = ['nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'e
 
 function guardarFicha_(req, yo) {
   const email = String(req.email || yo.email).toLowerCase();
-  if (email !== yo.email && !yo.gestor) throw new Error('Solo puedes editar tu ficha');
+  if (email !== yo.email && !yo.gestor && (yo.tutelados || []).indexOf(email) < 0) throw new Error('Solo puedes editar tu ficha o la de las personas a tu cargo');
   const f = req.ficha || {};
   if (!txt_(f.nombre)) throw new Error('El nombre es obligatorio');
   if (VOCES.indexOf(f.voz) < 0) throw new Error('Voz no válida');
@@ -212,6 +215,11 @@ function guardarFicha_(req, yo) {
   fila.alta = prev ? prev.alta : ahora_();
   if (yo.gestor && CARGOS.indexOf(f.cargo) >= 0) fila.cargo = f.cargo;
   else fila.cargo = prev && prev.cargo ? prev.cargo : 'Componente';
+  if (yo.gestor && f.tutor !== undefined) {
+    const t = txt_(f.tutor).toLowerCase();
+    if (t && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) throw new Error('El correo del tutor no es válido');
+    fila.tutor = t;
+  } else fila.tutor = prev ? (prev.tutor || '') : '';
   upsert_('Componentes', ['email'], fila);
   return fila;
 }
@@ -325,6 +333,17 @@ function asignarIdsSinCorreo_() {
   } finally { lock.releaseLock(); }
 }
 
+/* Un componente responde por sí mismo; un tutor, por cada persona a su cargo («para»). */
+function responderComo_(req, yo) {
+  const para = String(req.para || '').toLowerCase();
+  if (para && para !== yo.email) {
+    if ((yo.tutelados || []).indexOf(para) < 0) throw new Error('Solo puedes responder por las personas a tu cargo');
+    return responder_(req, { email: para });
+  }
+  if (!yo.componente) throw new Error('No figuras como componente; responde por las personas a tu cargo');
+  return responder_(req, yo);
+}
+
 function responderPor_(req, yo) {
   const email = String(req.email || '').toLowerCase();
   if (!filas_('Componentes').some(function (c) { return c.email === email; })) throw new Error('Componente no encontrado');
@@ -332,20 +351,21 @@ function responderPor_(req, yo) {
 }
 
 function altas_(req) {
+  const tutorAlta = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(req.tutor || '').trim()) ? String(req.tutor).trim().toLowerCase() : '';
   const existentes = filas_('Componentes').map(function (c) { return c.email; });
   const nuevos = [];
   (req.emails || []).forEach(function (raw) {
     const email = String(raw).trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) return;
     nuevos.push(email);
-    upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', alta: ahora_(), actualizado: ahora_() });
+    upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', tutor: tutorAlta, alta: ahora_(), actualizado: ahora_() });
   });
   (req.nombres || []).forEach(function (raw) {
     const partes = String(raw).trim().split(/\s+/);
     if (!partes[0]) return;
     const id = 'sin-correo-' + Utilities.getUuid().slice(0, 8);
     nuevos.push(id);
-    upsert_('Componentes', ['email'], { email: id, nombre: partes[0], apellidos: partes.slice(1).join(' '), voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: 'Componente', alta: ahora_(), actualizado: ahora_() });
+    upsert_('Componentes', ['email'], { email: id, nombre: partes[0], apellidos: partes.slice(1).join(' '), voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: 'Componente', tutor: tutorAlta, alta: ahora_(), actualizado: ahora_() });
   });
   return nuevos;
 }

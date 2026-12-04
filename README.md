@@ -59,6 +59,10 @@ Haz todos los pasos con la sesión iniciada en **amcautivo.toledo@gmail.com**.
 3. En **Componentes → Dar de alta**, pega los correos de Google de los músicos, uno por línea.
 4. Envía el enlace a la banda. Cada uno entra con su cuenta de Google y rellena su ficha.
 
+## Menores y tutores
+- En la columna «tutor» de Componentes (o en la ficha, desde la app) se pone el correo de Google del padre, madre o tutor de un menor. Un niño tiene un tutor; un tutor puede tener varios niños.
+- El tutor entra con su cuenta y responde por cada niño por separado; si además es componente, responde también por sí mismo. Cada uno cuenta en su propia voz.
+
 ## Ensayos: plazo y listado para Dirección Musical
 - En los ensayos se puede responder hasta 30 minutos antes del inicio. Después, solo un gestor puede registrar respuestas («Registrar respuesta» en Asistencia).
 - 15 minutos antes de cada ensayo se envía por correo un PDF con el listado (asisten en verde, no asisten en rojo con el motivo, sin respuesta en gris), ordenado por voces. Lo recibe quien tenga el cargo «Dirección Musical» en su ficha (a su correo de acceso y al de contacto); si no hay nadie con ese cargo, la cuenta de la banda.
