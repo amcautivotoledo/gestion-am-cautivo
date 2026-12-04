@@ -181,8 +181,8 @@ dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;color:var(--ice)}
 {
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const VIENTO=['Trompeta 1º','Trompeta 2º','Trompeta 3º','Corneta','Trombón','Trombón de pistones','Bombardino','Bombardino en Sib','Tuba','Tuba en Sib'];
-const PERC=['Lira','Caja','Tambor','Bombo','Platillos'];
+const VIENTO=['Trompeta 1º','Trompeta 2º','Trompeta 3º','Corneta','Trombón','Trombón de pistones','Bombardino','Bombardino en Sib','Tuba','Tuba en Sib','Trompa en Fa'];
+const PERC=['Lira','Platillos','Caja','Tambor','Bombo'];
 const SINPART='Banderín – escoltas';
 const GPERC='Percusión';
 const VOCES_DEF=[...VIENTO,...PERC,SINPART];
@@ -209,6 +209,10 @@ const pdate=s=>{const[y,m,d]=String(s||'').split('-').map(Number);return new Dat
 const evStart=e=>{const d=pdate(e.fecha);const[h,mi]=String(e.hora||'00:00').split(':').map(Number);d.setHours(h||0,mi||0,0,0);return d};
 const evEnd=e=>{if(e.horaFin){const d=pdate(e.fecha);const[h,mi]=e.horaFin.split(':').map(Number);d.setHours(h||0,mi||0,0,0);return d}return new Date(evStart(e).getTime()+2*36e5)};
 const pasado=e=>evEnd(e)<new Date();
+const PLAZO_MIN=30;
+const limite=e=>new Date(evStart(e).getTime()-PLAZO_MIN*60000);
+const cerrado=e=>e.tipo==='ensayo'&&Date.now()>limite(e).getTime();
+const hhmm=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const fLarga=s=>pdate(s).toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const fCorta=s=>pdate(s).toLocaleDateString('es-ES',{weekday:'short',day:'numeric',month:'short'});
@@ -289,7 +293,7 @@ function stMine(e){
  const r=resp(S.uid,e.id);
  if(r?.e==='si')return `<span class="st si">✓ Asistiré${r.tr?' · '+(r.tr==='bus'?'Bus':'Medios propios'):''}</span>`;
  if(r?.e==='no')return '<span class="st no">✕ No asistiré</span>';
- return pasado(e)?'<span class="st mut">Sin respuesta</span>':'<span class="st pe">Pendiente de responder</span>';
+ return pasado(e)?'<span class="st mut">Sin respuesta</span>':cerrado(e)?'<span class="st mut">Sin respuesta · plazo cerrado</span>':'<span class="st pe">Pendiente de responder</span>';
 }
 function convocados(e){return mis().filter(m=>conv(e,m.voz||''))}
 function cuenta(e){
@@ -321,7 +325,7 @@ V.inicio=()=>{
  h+='<div class="grid2"><div>';
  if(nx){
   const r=resp(S.uid,nx.id);
-  h+=`<div class="big">${dblock(nx)}<div><span class="tag">${nx.tipo==='actuacion'?'Próxima actuación':'Próximo ensayo'}</span><h2>${esc(nx.titulo||TIPO[nx.tipo])}</h2><p>${esc(fLarga(nx.fecha))}${nx.hora?' · '+esc(nx.hora)+(nx.horaFin?'–'+esc(nx.horaFin):''):''}</p>${nx.lugar?`<p>${esc(nx.lugar)}</p>`:''}${nx.uniformidad?`<p>Uniformidad: ${esc(nx.uniformidad)}</p>`:''}<div class="acts">${conv(nx,miVoz())?`<button class="btn" data-act="si" data-id="${esc(nx.id)}"${r?.e==='si'?' aria-pressed="true"':''}>${r?.e==='si'?'✓ Confirmada':'Asistiré'}</button><button class="btn lin" data-act="no" data-id="${esc(nx.id)}">${r?.e==='no'?'✕ No asistiré · cambiar':'No podré asistir'}</button>`:''}<button class="btn lin" data-act="ev" data-id="${esc(nx.id)}">Detalles</button></div></div></div>`;
+  h+=`<div class="big">${dblock(nx)}<div><span class="tag">${nx.tipo==='actuacion'?'Próxima actuación':'Próximo ensayo'}</span><h2>${esc(nx.titulo||TIPO[nx.tipo])}</h2><p>${esc(fLarga(nx.fecha))}${nx.hora?' · '+esc(nx.hora)+(nx.horaFin?'–'+esc(nx.horaFin):''):''}</p>${nx.lugar?`<p>${esc(nx.lugar)}</p>`:''}${nx.uniformidad?`<p>Uniformidad: ${esc(nx.uniformidad)}</p>`:''}<div class="acts">${conv(nx,miVoz())&&!cerrado(nx)?`<button class="btn" data-act="si" data-id="${esc(nx.id)}"${r?.e==='si'?' aria-pressed="true"':''}>${r?.e==='si'?'✓ Confirmada':'Asistiré'}</button><button class="btn lin" data-act="no" data-id="${esc(nx.id)}">${r?.e==='no'?'✕ No asistiré · cambiar':'No podré asistir'}</button>`:''}<button class="btn lin" data-act="ev" data-id="${esc(nx.id)}">Detalles</button></div></div></div>`;
  }else h+='<div class="empty">No hay ensayos ni actuaciones programados.</div>';
  h+=`<div class="pan" style="margin-top:18px"><h3>${S.ver?'Próximas convocatorias':'Tus próximas citas'}</h3>${mine.slice(1,9).map(evRow).join('')||'<p class="mut">Nada más en el calendario por ahora.</p>'}</div></div><div>`;
  if(S.ver){
@@ -437,14 +441,15 @@ function openEv(id){
  const e={id,...S.ev[id]};if(!S.ev[id])return;
  const r=resp(S.uid,id),pv=conv(e,miVoz());
  let h=`<span class="tag t-${esc(e.tipo)}">${esc(TIPO[e.tipo]||'Evento')}</span><h2>${esc(e.titulo||TIPO[e.tipo])}</h2><dl class="kv"><dt>Fecha</dt><dd>${esc(cap(fLarga(e.fecha)))}</dd><dt>Hora</dt><dd>${esc(e.hora||'—')}${e.horaFin?' – '+esc(e.horaFin):''}</dd>${e.lugar?`<dt>Lugar</dt><dd>${esc(e.lugar)}</dd>`:''}${e.uniformidad?`<dt>Uniformidad</dt><dd>${esc(e.uniformidad)}</dd>`:''}<dt>Convoca a</dt><dd>${Array.isArray(e.voces)&&e.voces.length?esc(e.voces.join(', ')):'Toda la agrupación'}</dd>${e.notas?`<dt>Notas</dt><dd style="white-space:pre-line">${esc(e.notas)}</dd>`:''}</dl>`;
- if(pv&&!pasado(e)){
-  h+=`<div class="pan"><b>Tu respuesta:</b> ${r?.e==='si'?`<span class="st si">✓ Asistirás${r.tr?' · '+TR[r.tr]:''}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:r?.e==='no'?`<span class="st no">✕ No asistirás</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>'}
+ if(pv&&!pasado(e)&&cerrado(e)){h+=`<div class="pan"><b>Tu respuesta:</b> ${r?.e==='si'?'<span class="st si">✓ Asistirás</span>':r?.e==='no'?'<span class="st no">✕ No asistirás</span>':'<span class="st mut">sin respuesta</span>'}<p class="mut" style="margin:8px 0 0">El plazo para responder se cerró a las ${hhmm(limite(e))}, ${PLAZO_MIN} minutos antes del ensayo. Si necesitas cambiar tu respuesta, avisa a la junta.</p></div>`}
+ else if(pv&&!pasado(e)){
+  h+=`<div class="pan">${e.tipo==='ensayo'?`<p class="mut" style="margin:0 0 8px;font-size:14px">Puedes responder hasta el ${esc(fCorta(dkey(limite(e))))} a las ${hhmm(limite(e))}.</p>`:''}<b>Tu respuesta:</b> ${r?.e==='si'?`<span class="st si">✓ Asistirás${r.tr?' · '+TR[r.tr]:''}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:r?.e==='no'?`<span class="st no">✕ No asistirás</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>'}
   <div class="acts" style="margin-top:10px"><button class="btn ok" data-act="${e.tipo==='actuacion'?'si-form':'si'}" data-id="${esc(id)}">Asistiré</button><button class="btn ko" data-act="no-form" data-id="${esc(id)}">No podré asistir</button></div>${e.tipo==='actuacion'?`<form id="sif" hidden style="margin-top:6px" data-id="${esc(id)}">${camposActuacion(S.uid,e,r,'si',true)}<div class="acts"><button class="btn pri">Confirmar asistencia</button></div></form>`:''}
   <form id="nof" hidden style="margin-top:14px" data-id="${esc(id)}"><label for="nomot">Motivo de la ausencia *</label><select id="nomot" required><option value="">Elige el motivo…</option>${MOTIVOS.map(m=>`<option${r?.t===m?' selected':''}>${m}</option>`).join('')}</select><label for="notxt" style="margin-top:10px">Explica brevemente el motivo *</label><textarea id="notxt" required>${esc(r?.m||'')}</textarea><div class="acts"><button class="btn pri">Enviar ausencia justificada</button></div></form></div>`;
  }else if(!pv&&!S.gestor)h+='<p class="mut">Tu voz no está convocada a este evento.</p>';
  else if(pasado(e)&&!S.gestor){const v=S.ctl[id]?.[S.uid];h+=`<p class="mut">Evento finalizado${v?' · registrado como '+({p:'presente',f:'falta',j:'falta justificada'}[v]):''}.</p>`}
  if(S.junta&&!S.gestor)h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Ver asistencia</button></div></div>`;
- if(S.gestor){const c=cuenta(e);h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button>${e.tipo==='actuacion'?`<button class="btn" data-act="xlsx" data-id="${esc(id)}">Resumen Excel</button>`:''}<button class="btn" data-act="edit-ev" data-id="${esc(id)}">Editar</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
+ if(S.gestor){const c=cuenta(e);h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button>${e.tipo==='actuacion'?`<button class="btn" data-act="xlsx" data-id="${esc(id)}">Resumen Excel</button>`:`<button class="btn" data-act="listado" data-id="${esc(id)}">Enviar listado a Dirección Musical</button>`}<button class="btn" data-act="edit-ev" data-id="${esc(id)}">Editar</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
  modal(h);
 }
 function openEvForm(id,fecha){
@@ -533,11 +538,13 @@ document.addEventListener('click',async ev=>{
  if(a==='mes'){const d=+b.dataset.d;const m=S.mes||new Date();S.mes=d?new Date(m.getFullYear(),m.getMonth()+d,1):new Date(new Date().getFullYear(),new Date().getMonth(),1);render(true);return}
  if(a==='si'||a==='no'){
   if(a==='no'){openEv(id);const f=$('#nof');if(f){f.hidden=false;$('#nomot').focus()}return}
+  if(S.ev[id]&&cerrado(S.ev[id])){toast('El plazo para responder ya se cerró');return}
   if(S.ev[id]?.tipo==='actuacion'){openEv(id);const f=$('#sif');if(f){f.hidden=false;$('#nof').hidden=true}return}
   (S.resp[S.uid]=S.resp[S.uid]||{})[id]={e:'si'};
   close();render(true);enviar('responder',{eventoId:id,e:'si'},'Asistencia confirmada').catch(()=>{});return}
  if(a==='si-form'){$('#sif').hidden=false;$('#nof').hidden=true;return}
  if(a==='xlsx'){resumenExcel(id||S.asisEv);return}
+ if(a==='listado'){if(!await ask('¿Enviar ahora el listado en PDF a Dirección Musical?','Enviar'))return;toast('Enviando listado…');enviar('enviarListado',{id}).then(r=>toast('Listado enviado a '+(r?.enviadoA||[]).join(', '))).catch(()=>{});return}
  if(a==='no-form'){const f=$('#nof');f.hidden=false;const sf=$('#sif');if(sf)sf.hidden=true;$('#nomot').focus();return}
  if(a==='del-ev'){if(!await ask('¿Eliminar este evento?'))return;delete S.ev[id];render(true);enviar('borrarEvento',{id},'Evento eliminado').catch(()=>{});return}
  if(a==='ir-asis'){S.asisEv=id;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}

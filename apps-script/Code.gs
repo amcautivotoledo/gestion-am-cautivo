@@ -24,8 +24,8 @@ const HOJAS = {
   Config: ['clave', 'valor']
 };
 
-const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib'];
-const PERC = ['Lira', 'Caja', 'Tambor', 'Bombo', 'Platillos'];
+const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib', 'Trompa en Fa'];
+const PERC = ['Lira', 'Platillos', 'Caja', 'Tambor', 'Bombo'];
 const SINPART = 'Banderín – escoltas';
 const VOCES = VIENTO.concat(PERC, [SINPART]);
 const TODAS = 'Todas las voces';
@@ -52,7 +52,8 @@ function configurar() {
   if (def && def.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(def);
   validaciones_();
   carpeta_();
-  Logger.log('Listo. Ahora: Implementar > Nueva implementación > Aplicación web.');
+  activadorListados_();
+  Logger.log('Listo. Si es la primera vez: Implementar > Nueva implementación > Aplicación web. Si ya estaba implementado: Gestionar implementaciones > editar > Nueva versión.');
 }
 
 function validaciones_() {
@@ -106,6 +107,7 @@ const ACCIONES = {
   borrarEvento: { escribe: true, gestor: true, run: borrarEvento_ },
   marcar: { escribe: true, gestor: true, run: marcar_ },
   subirPartitura: { escribe: true, gestor: true, run: subirPartitura_ },
+  enviarListado: { gestor: true, run: enviarListadoAhora_ },
   borrarPartitura: { escribe: true, gestor: true, run: borrarPartitura_ },
   altas: { escribe: true, gestor: true, run: altas_ },
   baja: { escribe: true, gestor: true, run: baja_ },
@@ -219,6 +221,7 @@ function responder_(req, yo) {
   if (!ev) throw new Error('El evento ya no existe');
   const si = req.e === 'si';
   if (!si && !txt_(req.m)) throw new Error('Indica el motivo');
+  if (!yo.porGestor && ev.tipo === 'ensayo' && Date.now() > inicioEvento_(ev).getTime() - PLAZO_MIN * 60000) throw new Error('El plazo para responder a este ensayo se cerró ' + PLAZO_MIN + ' minutos antes del inicio. Avisa a la junta.');
   const comp = filas_('Componentes').filter(function (c) { return c.email === yo.email; })[0] || {};
   let tr = '', ac = '';
   if (si && ev.tipo === 'actuacion') {
@@ -325,7 +328,7 @@ function asignarIdsSinCorreo_() {
 function responderPor_(req, yo) {
   const email = String(req.email || '').toLowerCase();
   if (!filas_('Componentes').some(function (c) { return c.email === email; })) throw new Error('Componente no encontrado');
-  return responder_(req, { email: email });
+  return responder_(req, { email: email, porGestor: true });
 }
 
 function altas_(req) {
@@ -417,3 +420,119 @@ function carpeta_() {
 function txt_(v) { return v === undefined || v === null ? '' : String(v).trim().slice(0, 2000); }
 function ahora_() { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd HH:mm'); }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ------------------------------------------------------------------ */
+/* Ensayos: plazo de respuesta y listado PDF para la dirección musical */
+/* ------------------------------------------------------------------ */
+const PLAZO_MIN = 30;          // se cierra la respuesta 30 min antes del ensayo
+const AVISO_MIN = 15;          // el listado se envía 15 min antes
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+function inicioEvento_(ev) {
+  return Utilities.parseDate(ev.fecha + ' ' + (ev.hora || '00:00'), 'Europe/Madrid', 'yyyy-MM-dd HH:mm');
+}
+
+function fechaLarga_(ev) {
+  const d = Utilities.parseDate(ev.fecha + ' 12:00', 'Europe/Madrid', 'yyyy-MM-dd HH:mm');
+  const dia = Number(Utilities.formatDate(d, 'Europe/Madrid', 'u')) % 7;
+  return DIAS[dia] + ', ' + Number(ev.fecha.slice(8)) + ' de ' + MESES[Number(ev.fecha.slice(5, 7)) - 1] + ' de ' + ev.fecha.slice(0, 4);
+}
+
+function ordenVoz_(v) { const i = VOCES.indexOf(v); return i < 0 ? 999 : i; }
+
+/* Lo ejecuta un activador cada 5 minutos (lo crea «configurar»). */
+function enviarListadosPendientes() {
+  const ahora = new Date();
+  const props = PropertiesService.getScriptProperties();
+  filas_('Eventos').forEach(function (e) {
+    if (e.tipo !== 'ensayo' || !/^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) return;
+    const ini = inicioEvento_(e).getTime();
+    const falta = (ini - ahora.getTime()) / 60000;
+    if (falta > AVISO_MIN || falta < -5) return;
+    if (props.getProperty('listado_' + e.id)) return;
+    try {
+      enviarListado_(e);
+      props.setProperty('listado_' + e.id, ahoraISO_());
+    } catch (err) { Logger.log('No se pudo enviar el listado de ' + e.id + ': ' + err); }
+  });
+}
+
+function enviarListadoAhora_(req) {
+  const e = filas_('Eventos').filter(function (x) { return x.id === req.id; })[0];
+  if (!e) throw new Error('El evento ya no existe');
+  const a = enviarListado_(e);
+  return a;
+}
+
+function destinatariosDireccion_() {
+  const dest = [];
+  filas_('Componentes').forEach(function (c) {
+    if (c.cargo !== 'Dirección Musical') return;
+    [c.email, c.emailContacto].forEach(function (m) {
+      m = String(m || '').trim().toLowerCase();
+      if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m) && dest.indexOf(m) < 0) dest.push(m);
+    });
+  });
+  if (!dest.length) dest.push(propietario_());
+  return dest;
+}
+
+function enviarListado_(e) {
+  const comps = filas_('Componentes');
+  const resp = {};
+  filas_('Respuestas').forEach(function (r) { if (r.eventoId === e.id) resp[r.email] = r; });
+  const voces = e.voces ? e.voces.split('|') : [];
+  const conv = comps.filter(function (c) { return !voces.length || voces.indexOf(c.voz) >= 0; });
+  const nombre = function (c) { return ((c.nombre || '') + ' ' + (c.apellidos || '')).trim() || c.email; };
+  const ord = function (a, b) { return ordenVoz_(a.voz) - ordenVoz_(b.voz) || nombre(a).localeCompare(nombre(b), 'es'); };
+  const si = conv.filter(function (c) { return resp[c.email] && resp[c.email].respuesta === 'Asistirá'; }).sort(ord);
+  const no = conv.filter(function (c) { return resp[c.email] && resp[c.email].respuesta === 'No asistirá'; }).sort(ord);
+  const pe = conv.filter(function (c) { return !resp[c.email]; }).sort(ord);
+  const html = htmlListado_(e, si, no, pe, resp, nombre);
+  const titulo = (e.titulo || 'Ensayo') + ' · ' + e.fecha + (e.hora ? ' ' + e.hora : '');
+  const pdf = Utilities.newBlob(html, 'text/html', 'listado.html').getAs('application/pdf').setName('Listado ' + titulo.replace(/[\\/:*?"<>|]/g, '-') + '.pdf');
+  const dest = destinatariosDireccion_();
+  MailApp.sendEmail({
+    to: dest.join(','),
+    subject: 'Listado de asistencia · ' + titulo,
+    htmlBody: '<p>Listado de asistencia del <b>' + esc_(e.titulo || 'ensayo') + '</b> (' + esc_(fechaLarga_(e)) + (e.hora ? ', ' + esc_(e.hora) : '') + ').</p><p>Asisten <b>' + si.length + '</b> · No asisten <b>' + no.length + '</b> · Sin respuesta <b>' + pe.length + '</b>.</p><p>Se adjunta el listado en PDF.</p><p style="color:#888">Agrupación Musical Cautivo · Toledo</p>',
+    attachments: [pdf],
+    name: 'AM Cautivo'
+  });
+  return { enviadoA: dest, asisten: si.length, noAsisten: no.length, sinRespuesta: pe.length };
+}
+
+function htmlListado_(e, si, no, pe, resp, nombre) {
+  const fila = function (c, i, fondo, extra) {
+    return '<tr bgcolor="' + fondo + '" style="background:' + fondo + '"><td style="width:28px;text-align:right">' + (i + 1) + '</td><td>' + esc_(nombre(c)) + '</td><td>' + esc_(c.voz || '—') + '</td>' + (extra === undefined ? '' : '<td>' + extra + '</td>') + '</tr>';
+  };
+  const bloque = function (titulo, color, lista, fondo, conMotivo) {
+    let h = '<table width="100%" style="width:100%;border-collapse:collapse;margin-top:18px"><tr><td bgcolor="' + color + '" style="background:' + color + ';color:#ffffff;padding:6px 10px;font-size:14px;font-weight:bold">' + titulo + ' (' + lista.length + ')</td></tr></table>';
+    if (!lista.length) return h + '<p style="color:#777;font-size:12px;margin:6px 10px">Nadie.</p>';
+    h += '<table width="100%" style="width:100%;border-collapse:collapse;font-size:12px"><tr bgcolor="#eeeeee" style="background:#eeeeee;font-weight:bold"><td width="30">Nº</td><td width="' + (conMotivo ? '35%' : '55%') + '">Nombre y apellidos</td><td>Voz</td>' + (conMotivo ? '<td>Motivo</td>' : '') + '</tr>';
+    lista.forEach(function (c, i) {
+      const r = resp[c.email] || {};
+      if (c.voz === SINPART && (i === 0 || lista[i - 1].voz !== SINPART)) h += '<tr><td colspan="' + (conMotivo ? 4 : 3) + '" style="font-size:11px;color:#555;padding-top:10px"><i>Fuera de instrumentación</i></td></tr>';
+      h += fila(c, i, fondo, conMotivo ? esc_((r.motivoTipo || '') + (r.motivo ? ': ' + r.motivo : '')) : undefined);
+    });
+    return h + '</table>';
+  };
+  return '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;color:#111}td{padding:5px 8px;border-bottom:1px solid #ddd}</style></head><body>' +
+    '<h1 style="font-size:20px;margin:0">Agrupación Musical Cautivo · Toledo</h1>' +
+    '<p style="margin:4px 0 0;font-size:14px"><b>' + esc_(e.titulo || 'Ensayo') + '</b> · ' + esc_(fechaLarga_(e)) + (e.hora ? ' · ' + esc_(e.hora) + (e.horaFin ? '–' + esc_(e.horaFin) : '') : '') + (e.lugar ? ' · ' + esc_(e.lugar) : '') + '</p>' +
+    '<p style="margin:6px 0 0;font-size:13px">Asisten: <b>' + si.length + '</b> · No asisten: <b>' + no.length + '</b> · Sin respuesta: <b>' + pe.length + '</b></p>' +
+    bloque('ASISTEN', '#2f7d4a', si, '#e3f4e8', false) +
+    bloque('NO ASISTEN', '#b3261e', no, '#f9dedc', true) +
+    bloque('SIN RESPUESTA', '#6b7280', pe, '#f1f1f1', false) +
+    '<p style="color:#888;font-size:10px;margin-top:18px">Generado el ' + ahora_() + '. Orden por voces: ' + VOCES.join(', ') + '.</p>' +
+    '</body></html>';
+}
+
+function activadorListados_() {
+  const existe = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; });
+  if (!existe) ScriptApp.newTrigger('enviarListadosPendientes').timeBased().everyMinutes(5).create();
+}
+
+function esc_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+function ahoraISO_() { return new Date().toISOString(); }

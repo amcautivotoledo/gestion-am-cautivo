@@ -59,6 +59,11 @@ Haz todos los pasos con la sesión iniciada en **amcautivo.toledo@gmail.com**.
 3. En **Componentes → Dar de alta**, pega los correos de Google de los músicos, uno por línea.
 4. Envía el enlace a la banda. Cada uno entra con su cuenta de Google y rellena su ficha.
 
+## Ensayos: plazo y listado para Dirección Musical
+- En los ensayos se puede responder hasta 30 minutos antes del inicio. Después, solo un gestor puede registrar respuestas («Registrar respuesta» en Asistencia).
+- 15 minutos antes de cada ensayo se envía por correo un PDF con el listado (asisten en verde, no asisten en rojo con el motivo, sin respuesta en gris), ordenado por voces. Lo recibe quien tenga el cargo «Dirección Musical» en su ficha (a su correo de acceso y al de contacto); si no hay nadie con ese cargo, la cuenta de la banda.
+- Lo hace un activador que crea «configurar» y que comprueba cada 5 minutos. Desde la ficha del ensayo, un gestor puede enviarlo también a mano.
+
 ## Cambios en el servidor
 Si se modifica `Code.gs`: **Implementar → Gestionar implementaciones → ✏️ → Versión: Nueva versión → Implementar**. Así se mantiene la misma URL.
 
