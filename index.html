@@ -2,10 +2,17 @@
 <html lang="es" style="background:#0D0E10">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AM Cautivo Toledo</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="icon" href="escudo.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#181A1F">
+<link rel="apple-touch-icon" href="iconos/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AM Cautivo">
 <script src="config.js?v=3"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -137,6 +144,9 @@ dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;color:var(--ice)}
 .toast.on{opacity:1}
 .empty{padding:30px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:12px}
 .empty h3{margin-bottom:6px}
+.inst{display:flex;align-items:center;gap:12px;position:relative}
+.inst .x{border:0;background:none;color:var(--mut);font-size:24px;cursor:pointer;width:36px;height:36px}
+.top{padding-top:max(22px,env(safe-area-inset-top))}
 .lnk{background:none;border:0;color:var(--ice);text-decoration:underline;cursor:pointer;padding:0;font-size:14px}
 .login{max-width:440px;margin:6vh auto;text-align:center;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:36px 26px}
 .login img{width:150px;height:auto;margin-bottom:14px}
@@ -313,6 +323,7 @@ V.inicio=()=>{
  const fut=evs().filter(e=>!pasado(e));
  const m=S.mi[S.uid]||{};
  let h=`<div class="head"><div><h2>Hola${m.nombre?', '+esc(m.nombre):''}</h2><p class="mut" style="margin:4px 0 0">${esc(fLarga(dkey(new Date())))}</p></div><div class="sp"></div>${S.gestor?'<button class="btn pri" data-act="nuevo-ev">Nuevo ensayo o actuación</button>':''}</div>`;
+ h+=bannerInstalar(true);
  if(S.esComp&&(!m.nombre||!m.voz))h+=`<div class="callout"><b>Completa tu ficha.</b> Indica tu nombre y tu voz para recibir las convocatorias y ver tus partituras. <a href="#mi-ficha">Ir a mi ficha</a></div>`;
  if(S.ver){
   const ms=mis();
@@ -545,6 +556,8 @@ document.addEventListener('click',async ev=>{
  if(a==='close'){close();return}
  if(a==='ask-ok'||a==='ask-no'){close();askRes&&askRes(a==='ask-ok');askRes=null;return}
  if(a==='salir'){salir();return}
+ if(a==='instalar'){instalar();return}
+ if(a==='no-instalar'){try{localStorage.setItem('amc_noinst','1')}catch{}render(true);return}
  if(a==='ev'){ev.stopPropagation();openEv(id);return}
  if(a==='nuevo-ev'){if(S.gestor)openEvForm(null,b.dataset.f);return}
  if(a==='edit-ev'){openEvForm(id);return}
@@ -622,12 +635,31 @@ document.addEventListener('submit',async e=>{
  if(f.id==='altaf'){const emails=$('#al-em').value.split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);const nombres=$('#al-sc').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!emails.length&&!nombres.length){toast('Escribe al menos un correo o un nombre');return}const voz=$('#al-voz').value,cargo=$('#al-cargo').value,tutor=$('#al-tutor').value.trim().toLowerCase();close();enviar('altas',{emails,nombres,voz,cargo,tutor}).then(n=>{toast(n.length?`${n.length} dado${n.length===1?'':'s'} de alta`:'Esos correos ya estaban dados de alta');cargar()}).catch(()=>{});return}
 });
 
+/* ---------- instalar como app en el móvil ---------- */
+let instEv=null;
+const enApp=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const esIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const esMovil=()=>esIOS()||/android/i.test(navigator.userAgent);
+const instOculto=()=>{try{return localStorage.getItem('amc_noinst')==='1'}catch{return false}};
+function bannerInstalar(conCerrar){
+ if(enApp()||(!instEv&&!esMovil())||(conCerrar&&instOculto()))return '';
+ return `<div class="callout inst"><img src="iconos/icono-192.png" alt="" width="44" height="44" style="border-radius:10px;flex:none"><div style="flex:1"><b>Instala la app en tu móvil</b><br><span class="mut" style="font-size:14px">Tendrás el escudo en la pantalla de inicio y entrarás sin buscar el enlace.</span></div><button class="btn pri sm" data-act="instalar">Instalar</button>${conCerrar?'<button class="x" data-act="no-instalar" aria-label="Ocultar">×</button>':''}</div>`;
+}
+async function instalar(){
+ if(instEv){instEv.prompt();const r=await instEv.userChoice.catch(()=>null);instEv=null;if(r?.outcome==='accepted')toast('App instalada');render();return}
+ if(esIOS())modal(`<h2>Instalar en iPhone o iPad</h2><ol style="padding-left:20px;line-height:1.9"><li>Abre esta página en <b>Safari</b> (en otros navegadores de iPhone no aparece la opción).</li><li>Pulsa el botón <b>Compartir</b> (el cuadrado con una flecha hacia arriba), abajo en el centro.</li><li>Baja y pulsa <b>Añadir a pantalla de inicio</b>.</li><li>Pulsa <b>Añadir</b>, arriba a la derecha.</li></ol><p class="mut">Aparecerá el escudo de la agrupación en tu pantalla de inicio.</p>`);
+ else modal(`<h2>Instalar en Android</h2><ol style="padding-left:20px;line-height:1.9"><li>Abre esta página en <b>Chrome</b>.</li><li>Pulsa el menú <b>⋮</b>, arriba a la derecha.</li><li>Pulsa <b>Instalar aplicación</b> (o <b>Añadir a pantalla de inicio</b>).</li><li>Confirma con <b>Instalar</b>.</li></ol><p class="mut">Aparecerá el escudo de la agrupación entre tus aplicaciones.</p>`);
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;const i=$('#inst');if(i)i.innerHTML=bannerInstalar(false);else if(S.loaded)render()});
+window.addEventListener('appinstalled',()=>{instEv=null;toast('App instalada');if(S.loaded)render()});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
 /* ---------- acceso con Google ---------- */
 const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch{return 0}};
 function guardarToken(t){token=t;try{localStorage.setItem('amc_tk',t)}catch{}}
 function pantallaLogin(msg){
  S.loaded=false;$('#nav').innerHTML='';$('#who').innerHTML='';
- $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con la cuenta de Google que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div><p class="mut" style="font-size:13px;margin:18px 0 0"><a href="privacidad.html">Política de privacidad</a> · <a href="terminos.html">Condiciones de uso</a></p></div>`;
+ $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con la cuenta de Google que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div><div id="inst" style="text-align:left;margin-top:18px">${bannerInstalar(false)}</div><p class="mut" style="font-size:13px;margin:18px 0 0"><a href="privacidad.html">Política de privacidad</a> · <a href="terminos.html">Condiciones de uso</a></p></div>`;
  if(window.google?.accounts?.id)google.accounts.id.renderButton($('#gbtn'),{theme:'filled_black',size:'large',shape:'pill',text:'signin_with',locale:'es'});
 }
 function relogin(){token=null;try{localStorage.removeItem('amc_tk')}catch{};pantallaLogin('Tu sesión ha caducado. Vuelve a entrar.');try{google.accounts.id.prompt()}catch{}}

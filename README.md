@@ -68,6 +68,9 @@ Haz todos los pasos con la sesión iniciada en **amcautivo.toledo@gmail.com**.
 - 15 minutos antes de cada ensayo se envía por correo un PDF con el listado (asisten en verde, no asisten en rojo con el motivo, sin respuesta en gris), ordenado por voces. Lo recibe quien tenga el cargo «Dirección Musical» en su ficha (a su correo de acceso y al de contacto); si no hay nadie con ese cargo, la cuenta de la banda.
 - Lo hace un activador que crea «configurar» y que comprueba cada 5 minutos. Desde la ficha del ensayo, un gestor puede enviarlo también a mano.
 
+## Instalar la app en el móvil
+La web es instalable (aplicación web progresiva): al entrar desde el móvil aparece «Instala la app en tu móvil». En Android, Chrome la instala directamente; en iPhone se hace desde Safari → Compartir → Añadir a pantalla de inicio. Archivos: manifest.webmanifest, sw.js e iconos/.
+
 ## Cambios en el servidor
 Si se modifica `Code.gs`: **Implementar → Gestionar implementaciones → ✏️ → Versión: Nueva versión → Implementar**. Así se mantiene la misma URL.
 
