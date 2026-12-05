@@ -252,8 +252,8 @@ const TR={bus:'Bus de la banda',propio:'Por sus medios'};
 function camposActuacion(uid,e,r,p,req){const men=esMenor(uid,e.fecha),sabe=edadEn(S.mi[uid]?.nacimiento,e.fecha)!==null;return `<fieldset style="margin-top:12px"><legend>Transporte *</legend><div class="radios"><label><input type="radio" name="${p}-tr" value="bus"${r?.tr==='bus'?' checked':''}${req?' required':''}> Bus de la banda</label><label><input type="radio" name="${p}-tr" value="propio"${r?.tr==='propio'?' checked':''}> Por mis medios</label></div></fieldset>${men||!sabe?`<label for="${p}-ac" style="margin-top:12px">${men?'Nombre del acompañante (menor de edad) *':'Si es menor de edad, nombre del acompañante'}</label><input type="text" id="${p}-ac" value="${esc(r?.ac||'')}"${men&&req?' required':''}>`:''}`}
 const cargoDe=id=>S.mi[id]?.cargo||'Componente';
 const MOTIVOS=['Médico','Trabajo','Estudios','Motivo familiar','Viaje','Otro'];
-const VIEWS_G=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha'],['junta','Junta'],['ajustes','Ajustes']];
-const VIEWS_J=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha'],['junta','Junta']];
+const VIEWS_G=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['partituras','Partituras'],['componentes','Componentes'],['asistencia','Asistencia'],['junta','Junta'],['ajustes','Ajustes'],['mi-ficha','Mi ficha']];
+const VIEWS_J=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['partituras','Partituras'],['componentes','Componentes'],['asistencia','Asistencia'],['junta','Junta'],['mi-ficha','Mi ficha']];
 const VIEWS_C=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['partituras','Mis partituras'],['mi-ficha','Mi ficha']];
 const CFG=window.APP_CONFIG||{};
 const S={cfg:{},ev:{},part:{},mi:{},resp:{},ctl:{},gest:[],hoja:'',uid:null,gestor:false,prop:false,view:'inicio',mes:null,partVoz:'',asisEv:'',compVoz:'',dirty:false,loaded:false,cargando:false};
@@ -509,16 +509,16 @@ V['mi-ficha']=()=>{
  return `<div class="head"><div><h2>${propia?'Mi ficha':'Ficha de '+esc(nombre(u))}</h2><p class="mut" style="margin:4px 0 0">Has entrado como ${esc(S.uid)}${propia?'':' · eres su tutor'}. Solo ${propia?'tú':'tú, como tutor,'} y la junta de gobierno podéis ver estos datos.${m.ingreso?` · ${yr-m.ingreso} año${yr-m.ingreso===1?'':'s'} en la formación`:''}</p></div><div class="sp"></div><button class="btn" data-act="salir">Cerrar sesión</button></div>${aviso}${tabs}<div class="pan">${cerrada?`${fichaVer(m)}<p class="mut" style="margin:10px 0 0">Ficha cerrada. Para cualquier cambio, contacta con la junta.</p>`:fichaForm(m,'fm').replace('<form ','<form data-uid="'+esc(u)+'" ')}</div>`;
 };
 V.componentes=()=>{
- const CF={'':m=>true,junta:m=>esJunta(m.cargo)||m.voz==='Junta de gobierno',chaq:m=>m.chaqueta==='cesion',inst:m=>m.instrumento==='cesion'||m.cornetaPistones==='cesion',pend:m=>faltanEnFicha(m).length>0}; // ficha sin completar = le faltan datos
+ const CF={'':m=>true,junta:m=>esJunta(m.cargo)||m.voz==='Junta de gobierno',comp:m=>!(esJunta(m.cargo)||m.voz==='Junta de gobierno'),dir:m=>m.voz===DIRMUS,band:m=>['Banderín','Escoltas'].includes(m.voz),viento:m=>VIENTO.includes(m.voz),perc:m=>PERC.includes(m.voz),menor:m=>!!m.tutor||sinCorreo(m.id),pend:m=>faltanEnFicha(m).length>0}; // ficha sin completar = le faltan datos
  if(!(S.compFiltro in CF))S.compFiltro='';
  const ms=mis().filter(m=>!S.compVoz||(S.compVoz==='__junta'?CF.junta(m):m.voz===S.compVoz)).filter(CF[S.compFiltro]).sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)||(a.apellidos||'').localeCompare(b.apellidos||'','es'));
  const yr=new Date().getFullYear();const all=mis();
  const pv={};for(const m of all)pv[m.voz||'Sin voz']=(pv[m.voz||'Sin voz']||0)+1;
  let h=`<div class="head"><div><h2>Componentes</h2><p class="mut" style="margin:4px 0 0">${S.gestor?'Cada componente rellena su ficha; aquí puedes revisarla y corregirla.':'Vista de consulta para la junta de gobierno.'}</p></div><div class="sp"></div><select class="flt" id="cvoz" aria-label="Filtrar por voz" style="width:auto"><option value="">Todos</option><option value="__junta"${S.compVoz==='__junta'?' selected':''}>Junta de gobierno</option>${vozOpts(S.compVoz)}</select><input type="search" class="q" id="cq" placeholder="Buscar nombre…" style="width:auto">${S.gestor?'<button class="btn" data-act="csv-comp">Exportar CSV</button><button class="btn pri" data-act="alta">Dar de alta</button>':''}</div>`;
  const tile=(k,num,txt)=>`<button class="tile tbtn${S.compFiltro===k?' on':''}" data-act="cfiltro" data-f="${k}" aria-pressed="${S.compFiltro===k}"><b>${num}</b><span>${txt}</span></button>`;
- h+=`<div class="tiles">${tile('',all.length,'Componentes')}${tile('junta',all.filter(CF.junta).length,'Junta de gobierno')}${tile('pend',all.filter(CF.pend).length,'Fichas sin completar')}</div>`;
+ h+=`<div class="tiles" style="grid-template-columns:repeat(3,1fr)">${tile('',all.length,'Personal total')}${tile('junta',all.filter(CF.junta).length,'Junta de gobierno')}${tile('comp',all.filter(CF.comp).length,'Componentes (sin cargo)')}${tile('dir',all.filter(CF.dir).length,'Dirección musical')}${tile('viento',all.filter(CF.viento).length,'Viento')}${tile('perc',all.filter(CF.perc).length,'Percusión')}${tile('band',all.filter(CF.band).length,'Banderín y escoltas')}${tile('menor',all.filter(CF.menor).length,'Menores con tutor')}${tile('pend',all.filter(CF.pend).length,'Fichas sin completar')}</div>`;
  h+=`<p class="mut" style="font-size:14px;margin:-8px 0 16px">Por voz: ${Object.entries(pv).sort((a,b)=>vozOrd(a[0])-vozOrd(b[0])).map(([v,n])=>v==='Sin voz'?`${esc(v)} ${n}`:`<button class="lnk" style="color:${S.compVoz===v?'var(--ice)':'var(--mut)'};font-weight:${S.compVoz===v?600:400}" data-act="cvozf" data-v="${esc(v)}">${esc(v)} ${n}</button>`).join(' · ')}</p>`;
- const nomCF={junta:'junta de gobierno',chaq:'chaquetas en cesión',inst:'instrumentos en cesión',pend:'fichas sin completar'}[S.compFiltro];
+ const nomCF={junta:'junta de gobierno',comp:'componentes sin cargo',dir:'dirección musical',viento:'viento',perc:'percusión',band:'banderín y escoltas',menor:'menores con tutor',pend:'fichas sin completar'}[S.compFiltro];
  if(nomCF||S.compVoz)h+=`<div class="callout" style="display:flex;align-items:center;gap:10px;margin:0 0 12px;flex-wrap:wrap">Mostrando solo: <b>${esc([nomCF,S.compVoz==='__junta'?'junta de gobierno':S.compVoz].filter(Boolean).join(' · '))}</b> (${ms.length})<span style="flex:1"></span><button class="btn sm" data-act="cfiltro" data-f="" data-todo="1">Ver todos</button></div>`;
  h+=ms.length?`<div class="scroll"><table class="stack"><thead><tr><th>Nombre</th><th>Cargo</th><th>Voz</th><th class="n">Ingreso</th><th>Teléfono</th><th class="n">Asistencia</th></tr></thead><tbody>${ms.map(m=>{const s=statsDe(m.id);return `<tr class="click" data-act="ver-comp" data-id="${esc(m.id)}" data-s="${esc(nombre(m.id).toLowerCase())}"><td><b>${esc(nombre(m.id))}</b>${faltanEnFicha(m).length?'<br><span class="mut" style="font-size:13px">Ficha incompleta</span>':''}${sinCorreo(m.id)?'<br><span class="mut" style="font-size:13px">Sin correo</span>':''}${m.tutor?`<br><span class="mut" style="font-size:13px">Tutor: ${esc(m.tutorNombre?m.tutorNombre+' ('+m.tutor+')':m.tutor)}</span>`:''}</td><td>${esJunta(m.cargo)?`<span class="pill ces">${esc(m.cargo)}</span>`:'<span class="mut">Componente</span>'}</td><td>${esc(m.voz||'—')}</td><td class="n">${m.ingreso?esc(m.ingreso)+` <span class="mut">(${yr-m.ingreso} a.)</span>`:'—'}</td><td style="white-space:nowrap">${esc(m.telefono||'—')}</td><td class="n">${s.t?s.pct+'%':'—'}</td></tr>`}).join('')}</tbody></table></div>`:(all.length?'<div class="empty">Nadie en este grupo.</div>':'<div class="empty">Todavía no hay componentes. Pulsa «Dar de alta» y añade sus correos de Google.</div>');
  return h;
@@ -606,30 +606,33 @@ const RCAMPOS={
  'asis-actuaciones':{c:[['evento','Actuación','evento:actuacion',1,1],['obs','Notas','area',0,1]],f:'Documento de asistencia'},
  estatutos:{c:[['miembro','Integrante','miembro',1,1],['fecha','Fecha de firma','date',1,1],['obs','Notas','area',0,1]],f:'Estatutos firmados'},
  solicitudes:{c:[['estado','Estado','sel:Pendiente|Contactado|Aceptada|Rechazada',1,1],['obs','Notas','area',0,1]]},
+ 'saldo-inicial':{c:[['importe','Saldo inicial (€)','money',1,1],['fecha','A fecha de','date',1,1],['obs','Notas','area',0,1]]},
  movimientos:{c:[['tipo','Tipo','sel:Ingreso|Gasto',1,1],['fecha','Fecha','date',1,1],['concepto','Descripción','text',1,1],['importe','Importe (€)','money',1,1],['obs','Notas','area',0,0]],f:'Factura o justificante'},
  prevision:{c:[['periodo','Periodo','sel:Año en curso|Cuaresma|Semana Santa',1,1],['concepto','Gasto previsto','text',1,1],['importe','Importe estimado (€)','money',1,1],['fecha','Fecha prevista','date',0,1],['obs','Notas','area',0,0]]},
  'stock-chaqueta':{c:[['talla','Talla','text',1,1],['cantidad','Chaquetas de la banda','num',1,1],['obs','Notas','area',0,1]]},
  'stock-mantolin':{c:[['descripcion','Tipo (gala, mantolín…)','text',1,1],['cantidad','Cantidad de la banda','num',1,1],['obs','Notas','area',0,1]]},
  'docs-chaqueta':{c:[['miembro','Músico','miembro',1,1],['prenda','Prenda','sel:Chaqueta|Gala / mantolín',1,1],['fecha','Fecha','date',1,1],['obs','Notas','area',0,0]],f:'Documento firmado'},
  'prevision-unif':{c:[['prenda','Prenda','sel:Chaqueta|Gala / mantolín|Pantalón|Camisa|Corbata|Gorra|Otro',1,1],['talla','Talla','text',0,1],['cantidad','Cantidad','num',1,1],['precio','Precio por unidad (€)','money',0,1],['fecha','Para cuándo','date',0,1],['obs','Notas','area',0,0]]},
- instrumento:{c:[['voz','Voz','voz',1,1],['instrumento','Instrumento','text',1,1],['marca','Marca y modelo','text',0,1],['serie','Nº de serie','text',0,1],['estado','Estado','sel:Bueno|Regular|En reparación|De baja',0,1],['asignado','Entregado a','miembro',0,1],['fechaEntrega','Fecha de entrega','date',0,0],['obs','Notas','area',0,0]]},
+ instrumento:{c:[['voz','Instrumento','instr',1,1],['instrumento','Descripción (opcional)','text',0,1],['marca','Marca y modelo','text',0,1],['serie','Nº de serie','text',0,1],['estado','Estado','sel:Bueno|Regular|En reparación|De baja',0,1],['asignado','Entregado a','miembro',0,1],['fechaEntrega','Fecha de entrega','date',0,0],['obs','Notas','area',0,0]]},
  'docs-instr':{c:[['miembro','Músico','miembro',1,1],['instrumento','Instrumento','text',1,1],['fecha','Fecha','date',1,1],['obs','Notas','area',0,0]],f:'Documento firmado'},
- 'prevision-instr':{c:[['voz','Voz','voz',1,1],['instrumento','Instrumento','text',1,1],['cantidad','Cantidad','num',1,1],['precio','Precio por unidad (€)','money',0,1],['prioridad','Prioridad','sel:Alta|Media|Baja',0,1],['obs','Notas','area',0,0]]},
+ 'prevision-instr':{c:[['voz','Instrumento','instr',1,1],['instrumento','Descripción (opcional)','text',0,1],['cantidad','Cantidad','num',1,1],['precio','Precio por unidad (€)','money',0,1],['prioridad','Prioridad','sel:Alta|Media|Baja',0,1],['obs','Notas','area',0,0]]},
  estudios:{c:[['evento','Actuación o concierto','evento:actuacion',1,1],['fecha','Fecha del estudio','date',0,1],['obs','Resumen','area',0,1]],f:'Documento del estudio'},
- equipos:{c:[['equipo','Equipo o material','text',1,1],['tipo','Tipo','sel:Cámara|Objetivo|Vídeo|Sonido|Iluminación|Trípode / soporte|Ordenador|Almacenamiento|Otro',0,1],['cantidad','Cantidad','num',1,1],['estado','Estado','sel:Bueno|Regular|En reparación|De baja',0,1],['ubicacion','Dónde está','text',0,1],['obs','Notas','area',0,0]]},
- 'equipo-com':{c:[['miembro','Persona','miembro',1,1],['funcion','Función','sel:Responsable|Fotografía|Vídeo|Redes sociales|Diseño|Prensa|Otro',1,1],['obs','Notas','area',0,1]]},
+ equipos:{c:[['equipo','Equipo o material','text',1,1],['tipo','Tipo','sel:Cámara|Objetivo|Vídeo|Micrófono|Sonido|Iluminación|Trípode / soporte|Ordenador|Almacenamiento|Otro',0,1],['cantidad','Cantidad','num',1,1],['estado','Estado','sel:Bueno|Regular|En reparación|De baja',0,1],['ubicacion','Dónde está','text',0,1],['obs','Notas','area',0,0]]},
+ 'equipo-com':{c:[['persona','Nombre y apellidos','text',1,1],['funcion','Función','sel:Responsable|Fotografía|Vídeo|Redes sociales|Diseño|Prensa|Otro',1,1],['telefono','Teléfono','tel',0,1],['email','Correo','email',0,1],['obs','Notas','area',0,1]]},
  carteleria:{c:[['evento','Evento','evento:',1,1],['cantidad','Carteles','num',0,1],['fecha','Fecha de reparto','date',0,1],['distribucion','Dónde se reparten','area',0,1]],f:'Diseño del cartel'},
  merchan:{c:[['tipo','Artículo','text',1,1],['cantidad','Cantidad disponible','num',1,1],['precio','Precio de venta (€)','money',1,1],['obs','Notas (tallas, colores…)','area',0,1]]},
  regalos:{c:[['regalo','Regalo','text',1,1],['cantidad','Cantidad','num',1,1],['ocasion','Para qué actuaciones','text',0,1],['valor','Valor (€)','money',0,1],['obs','Notas','area',0,0]]},
  logistica:{c:[['evento','Actuación','evento:actuacion',1,1],['tipo','Tipo','sel:Autobús|Alojamiento|Otro',1,1],['obs','Detalles','area',0,1]],f:'Documento'}
 };
+const INSTR=['Trompeta','Corneta','Trombón','Trombón de pistones','Bombardino','Bombardino en Sib','Tuba','Tuba en Sib','Trompa en Fa','Lira','Platillos','Caja','Tambor','Bombo'];
+const fam=v=>/^Trompeta/.test(v||'')?'Trompeta':(v||'');
 const regs=(area,sec)=>Object.values(S.reg||{}).filter(r=>r.area===area&&r.sec===sec);
 const eur=n=>(+n||0).toLocaleString('es-ES',{style:'currency',currency:'EUR'});
 const evNom=id=>{const e=S.ev[id];return e?`${e.titulo||TIPO[e.tipo]||'Evento'} · ${fCorta(e.fecha)}`:''};
 function valCampo(c,r){const v=r.d[c[0]]??'',t=c[2];if(v==='')return '<span class="mut">—</span>';
  if(t==='money')return eur(v);if(t==='date')return esc(fCorta(v));if(t==='miembro')return esc(S.mi[v]?nombre(v):(r.d[c[0]+'Txt']||v));
  if(t.startsWith('evento'))return esc(evNom(v)||r.d[c[0]+'Txt']||v);if(t==='tel')return `<a href="tel:${esc(v.replace(/\s/g,''))}">${esc(v)}</a>`;if(t==='email')return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
- if(t==='area')return esc(v.length>90?v.slice(0,90)+'…':v);return esc(v)}
+ if(t==='area')return esc(v.length>90?v.slice(0,90)+'…':v);if(t==='instr')return esc(fam(v));return esc(v)}
 function ordenar(sec,rs){const fe=RCAMPOS[sec].c.some(c=>c[0]==='fecha'),k=RCAMPOS[sec].c[0][0];return rs.sort((a,b)=>fe?String(b.d.fecha||'').localeCompare(String(a.d.fecha||''))||String(b.creado).localeCompare(String(a.creado)):String(a.d[k]||'').localeCompare(String(b.d[k]||''),'es'))}
 /* Lista genérica de registros de un apartado */
 function genLista(area,sec,o={}){
@@ -645,6 +648,7 @@ function campoInput(c,v){const [k,l,t,req]=c,id='rf-'+k,rq=req?' required':'',la
  if(t==='area')return `<div class="w">${lab}<textarea id="${id}" name="${k}" rows="3"${rq}>${esc(v)}</textarea></div>`;
  if(t.startsWith('sel:'))return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${t.slice(4).split('|').map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
  if(t==='miembro')return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${mis().slice().sort((a,b)=>nombre(a.id).localeCompare(nombre(b.id),'es')).map(m=>`<option value="${esc(m.id)}"${m.id===v?' selected':''}>${esc(nombre(m.id))}${m.voz?' · '+esc(m.voz):''}</option>`).join('')}</select></div>`;
+ if(t==='instr')return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${INSTR.map(o=>`<option${o===fam(v)?' selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
  if(t==='voz')return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${VIENTO.concat(PERC).map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
  if(t.startsWith('evento')){const tp=t.slice(7);const es=evs().filter(e=>!tp||e.tipo===tp).sort((a,b)=>b.fecha.localeCompare(a.fecha));return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${es.map(e=>`<option value="${esc(e.id)}"${e.id===v?' selected':''}>${esc(evNom(e.id))}</option>`).join('')}</select></div>`}
  const ty={date:'date',money:'number',num:'number',tel:'tel',email:'email'}[t]||'text';
@@ -652,7 +656,7 @@ function campoInput(c,v){const [k,l,t,req]=c,id='rf-'+k,rq=req?' required':'',la
 }
 function regForm(area,sec,id,preset){
  const def=RCAMPOS[sec],r=id?S.reg[id]:{d:{...(preset||{})}};
- const tit=(SECS[area].find(x=>x[0]===sec)||[,{'stock-chaqueta':'Chaquetas de la banda','stock-mantolin':'Galas y mantolines de la banda',instrumento:'Instrumento de la banda'}[sec]||'Registro'])[1];
+ const tit=(SECS[area].find(x=>x[0]===sec)||[,{'saldo-inicial':'Saldo inicial','stock-chaqueta':'Chaquetas de la banda','stock-mantolin':'Galas y mantolines de la banda',instrumento:'Instrumento de la banda'}[sec]||'Registro'])[1];
  modal(`<h2>${esc(tit)}</h2><form class="f" id="regf" data-a="${area}" data-s="${sec}" data-id="${esc(id||'')}">${def.c.map(c=>campoInput(c,r.d[c[0]]??'')).join('')}${Object.keys(preset||{}).filter(k=>!def.c.some(c=>c[0]===k)).map(k=>`<input type="hidden" name="${esc(k)}" value="${esc(preset[k])}">`).join('')}${def.f?`<div class="w"><label for="rf-file">${esc(def.f)}${r.fileId?` · ahora: ${esc(r.fileNombre||'documento')}`:''}</label><input type="file" id="rf-file" accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx"></div>`:''}<div class="w acts"><button class="btn pri">Guardar</button>${id&&r.fileId?`<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="rf-quitar"> Quitar el documento</label>`:''}${id?`<button type="button" class="btn ko" data-act="rborrar" data-id="${esc(id)}">Eliminar</button>`:''}</div></form>`);
 }
 async function verDoc(id){const w=window.open('','_blank');toast('Abriendo el documento…');
@@ -739,16 +743,21 @@ function vSolicitudes(){
 /* ---- Tesorería ---- */
 function vMovimientos(){
  const rs=regs('tesoreria','movimientos'),sum=t=>rs.filter(r=>r.d.tipo===t).reduce((s,r)=>s+(+r.d.importe||0),0),ing=sum('Ingreso'),gas=sum('Gasto');
+ const si=regs('tesoreria','saldo-inicial')[0],ini=si?+si.d.importe||0:0,ed=puede('tesoreria'),abierto=si?.d.abierto==='1';
+ let bloque=`<div class="pan" style="margin-bottom:18px"><div class="head" style="margin-bottom:4px"><h3>Saldo inicial</h3><div class="sp"></div>`;
+ if(!si)bloque+=ed?`<button class="btn pri sm" data-act="rnuevo" data-a="tesoreria" data-s="saldo-inicial" data-p="${esc(JSON.stringify({fecha:new Date().toISOString().slice(0,10)}))}">Fijar saldo inicial</button>`:'';
+ else bloque+=`${S.gestor||(ed&&abierto)?`<button class="btn sm" data-act="redit" data-id="${esc(si.id)}">Editar</button>`:''}${S.gestor&&!abierto?' <button class="btn sm" data-act="saldo-abrir">Permitir que el tesorero lo cambie</button>':''}`;
+ bloque+=`</div>${si?`<p style="margin:0"><b>${eur(ini)}</b> a ${esc(fCorta(si.d.fecha||''))}${si.d.obs?` · <span class="mut">${esc(si.d.obs)}</span>`:''}</p><p class="mut" style="font-size:13px;margin:6px 0 0">${abierto?'Un gestor ha dado permiso: el tesorero puede cambiarlo una vez.':'Fijado. Para cambiarlo, un gestor tiene que dar permiso.'}</p>`:`<p class="mut" style="margin:0">Es el dinero que tiene la banda al empezar a llevar las cuentas en la app. Lo fija el tesorero una sola vez; después, para cambiarlo, hace falta el permiso de un gestor.</p>`}</div>`;
  const anos=[...new Set(rs.map(r=>String(r.d.fecha||'').slice(0,4)).filter(Boolean))].sort().reverse(),an=S.tesAno||'';
- let h=`<div class="tiles"><div class="tile"><b class="pc ${ing-gas<0?'bad':'ok'}">${eur(ing-gas)}</b><span>Dinero de la banda</span></div><div class="tile"><b>${eur(ing)}</b><span>Ingresos totales</span></div><div class="tile"><b>${eur(gas)}</b><span>Gastos totales</span></div></div>`;
+ let h=`<div class="tiles"><div class="tile"><b class="pc ${ini+ing-gas<0?'bad':'ok'}">${eur(ini+ing-gas)}</b><span>Dinero actual de la banda</span></div><div class="tile"><b>${eur(ini)}</b><span>Saldo inicial</span></div><div class="tile"><b>${eur(ing)}</b><span>Ingresos</span></div><div class="tile"><b>${eur(gas)}</b><span>Gastos</span></div></div>`+bloque;
  if(anos.length>1)h+=chips([['','Todos los años'],...anos.map(a=>[a,a])],an,'tes-ano');
  const f=an?r=>String(r.d.fecha||'').startsWith(an):null;
  if(an){const ri=rs.filter(f),i2=ri.filter(r=>r.d.tipo==='Ingreso').reduce((s,r)=>s+(+r.d.importe||0),0),g2=ri.filter(r=>r.d.tipo==='Gasto').reduce((s,r)=>s+(+r.d.importe||0),0);h+=`<p>En ${an}: ingresos <b>${eur(i2)}</b> · gastos <b>${eur(g2)}</b> · resultado <b class="pc ${i2-g2<0?'bad':'ok'}">${eur(i2-g2)}</b></p>`}
- return h+genLista('tesoreria','movimientos',{titulo:'Movimientos',filtro:f,intro:'Para empezar, registra como ingreso el dinero que hay ahora mismo («Saldo inicial»).',celda:(c,r)=>c[0]==='importe'?`<b class="pc ${r.d.tipo==='Gasto'?'bad':'ok'}">${r.d.tipo==='Gasto'?'−':'+'}${eur(r.d.importe)}</b>`:null});
+ return h+genLista('tesoreria','movimientos',{titulo:'Movimientos',filtro:f,celda:(c,r)=>c[0]==='importe'?`<b class="pc ${r.d.tipo==='Gasto'?'bad':'ok'}">${r.d.tipo==='Gasto'?'−':'+'}${eur(r.d.importe)}</b>`:null});
 }
 function vPrevision(){
  const rs=regs('tesoreria','prevision'),ps=['Año en curso','Cuaresma','Semana Santa'],t=p=>rs.filter(r=>r.d.periodo===p).reduce((s,r)=>s+(+r.d.importe||0),0),tot=rs.reduce((s,r)=>s+(+r.d.importe||0),0);
- const mv=regs('tesoreria','movimientos'),saldo=mv.reduce((s,r)=>s+(r.d.tipo==='Gasto'?-1:1)*(+r.d.importe||0),0);
+ const mv=regs('tesoreria','movimientos'),saldo=(+(regs('tesoreria','saldo-inicial')[0]?.d.importe)||0)+mv.reduce((s,r)=>s+(r.d.tipo==='Gasto'?-1:1)*(+r.d.importe||0),0);
  const per=S.prevPer||'';
  let h=`<div class="tiles">${ps.map(p=>`<div class="tile"><b>${eur(t(p))}</b><span>${p}</span></div>`).join('')}<div class="tile"><b>${eur(tot)}</b><span>Total previsto</span></div><div class="tile"><b class="pc ${saldo-tot<0?'bad':'ok'}">${eur(saldo-tot)}</b><span>Quedaría tras la previsión</span></div></div>`;
  h+=chips([['','Todos'],...ps.map(p=>[p,p])],per,'prev-per');
@@ -777,12 +786,12 @@ function vPrevUnif(){const rs=regs('uniformidad','prevision-unif');return `<div 
 /* ---- Instrumentación ---- */
 function vInstrumentos(){
  const inv=regs('instrumentacion','instrumento'),vz=S.insVoz||'';
- const voces=VIENTO.concat(PERC).filter(v=>inv.some(r=>r.d.voz===v));
- let h=`<div class="tiles"><div class="tile"><b>${inv.length}</b><span>Instrumentos de la banda</span></div><div class="tile"><b>${inv.filter(r=>r.d.asignado).length}</b><span>Entregados</span></div><div class="tile"><b>${inv.filter(r=>!r.d.asignado&&r.d.estado!=='De baja').length}</b><span>Sin entregar</span></div></div>`;
- if(voces.length)h+=`<div class="pan"><h3>Por voces</h3><table class="stack"><thead><tr><th>Voz</th><th class="n">De la banda</th><th class="n">Entregados</th><th class="n">Sin entregar</th><th></th></tr></thead><tbody>${voces.map(v=>{const l=inv.filter(r=>r.d.voz===v);return `<tr><td><b>${esc(v)}</b></td><td class="n">${l.length}</td><td class="n">${l.filter(r=>r.d.asignado).length}</td><td class="n">${l.filter(r=>!r.d.asignado&&r.d.estado!=='De baja').length}</td><td><button class="btn sm" data-act="ins-voz" data-k="${esc(v)}" aria-pressed="${vz===v}">Ver</button></td></tr>`}).join('')}</tbody></table></div>`;
+ const voces=INSTR.filter(v=>inv.some(r=>fam(r.d.voz)===v));
+ let h=`<div class="tiles"><div class="tile"><b>${inv.length}</b><span>Instrumentos de la banda</span></div><div class="tile"><b>${inv.filter(r=>r.d.asignado).length}</b><span>Cedidos / entregados</span></div><div class="tile"><b>${inv.filter(r=>!r.d.asignado&&r.d.estado!=='De baja').length}</b><span>Quedan sin entregar</span></div></div>`;
+ if(voces.length)h+=`<div class="pan"><h3>Por instrumento</h3><table class="stack"><thead><tr><th>Instrumento</th><th class="n">De la banda</th><th class="n">Cedidos / entregados</th><th class="n">Quedan</th><th></th></tr></thead><tbody>${voces.map(v=>{const l=inv.filter(r=>fam(r.d.voz)===v);return `<tr><td><b>${esc(v)}</b></td><td class="n">${l.length}</td><td class="n">${l.filter(r=>r.d.asignado).length}</td><td class="n">${l.filter(r=>!r.d.asignado&&r.d.estado!=='De baja').length}</td><td><button class="btn sm" data-act="ins-voz" data-k="${esc(v)}" aria-pressed="${vz===v}">Ver</button></td></tr>`}).join('')}</tbody></table></div>`;
  const asig=new Set(inv.map(r=>r.d.asignado).filter(Boolean)),sinReg=mis().filter(m=>(m.instrumento==='cesion'||m.cornetaPistones==='cesion')&&!asig.has(m.id));
  if(sinReg.length)h+=`<div class="callout" style="margin-top:18px">En su ficha dicen tener un instrumento de la banda, pero no figuran como «Entregado a» en ningún instrumento de la tabla: ${sinReg.map(m=>`<b>${esc(nombre(m.id))}</b> (${esc(m.voz||'')})`).join(', ')}.</div>`;
- return h+genLista('instrumentacion','instrumento',{titulo:vz?`Instrumentos de ${vz}`:'Todos los instrumentos de la banda',mt:1,filtro:vz?r=>r.d.voz===vz:null,preset:vz?{voz:vz}:null,intro:vz?`<button class="btn sm" data-act="ins-voz" data-k="">Ver todos</button>`:'Registra cada instrumento de la banda y, si está entregado, a quién.'});
+ return h+genLista('instrumentacion','instrumento',{titulo:vz?`Instrumentos de ${vz}`:'Todos los instrumentos de la banda',mt:1,filtro:vz?r=>fam(r.d.voz)===vz:null,preset:vz?{voz:vz}:null,intro:vz?`<button class="btn sm" data-act="ins-voz" data-k="">Ver todos</button>`:'Registra cada instrumento de la banda y, si está entregado, a quién.'});
 }
 function vPrevInstr(){const rs=regs('instrumentacion','prevision-instr');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Instrumentos previstos</span></div><div class="tile"><b>${eur(totalPrev(rs))}</b><span>Coste estimado</span></div></div>`+genLista('instrumentacion','prevision-instr',{titulo:'Previsión de compra',extraCol:['Subtotal',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
 /* ---- Protocolo ---- */
@@ -1105,6 +1114,7 @@ document.addEventListener('click',async ev=>{
  if(a==='del-part'){const p=S.part[id];if(!p||!await ask('¿Eliminar esta partitura?'))return;delete S.part[id];render(true);enviar('borrarPartitura',{id},'Partitura eliminada').catch(()=>{});return}
  if(a==='rnuevo'){regForm(b.dataset.a,b.dataset.s,'',b.dataset.p?JSON.parse(b.dataset.p):null);return}
  if(a==='redit'){const r=S.reg[b.dataset.id];if(r)regForm(r.area,r.sec,r.id);return}
+ if(a==='saldo-abrir'){if(!await ask('¿Permitir que el tesorero cambie el saldo inicial una vez?','Permitir'))return;enviar('abrirSaldo',{},'Permiso dado').then(r=>{S.reg[r.id]=r;render(true)}).catch(()=>{});return}
  if(a==='rdoc'){verDoc(b.dataset.id);return}
  if(a==='rborrar'){const r=S.reg[b.dataset.id];if(!r||!await ask('¿Eliminar este registro'+(r.fileId?' y su documento':'')+'?'))return;close();delete S.reg[r.id];render(true);enviar('borrarRegistro',{id:r.id},'Eliminado').catch(()=>{});return}
  if(a==='est-modo'){S.estModo=b.dataset.k;render(true);return}

@@ -152,6 +152,7 @@ const ACCIONES = {
   guardarRegistro: { escribe: true, run: guardarRegistro_ },
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
   archivo: { run: archivo_ },
+  abrirSaldo: { escribe: true, gestor: true, run: abrirSaldo_ },
   guardarMarcha: { escribe: true, run: guardarMarcha_ },
   borrarMarcha: { escribe: true, run: borrarMarcha_ },
   subirGuion: { escribe: true, run: subirGuion_ },
@@ -1205,10 +1206,18 @@ function guardarRegistro_(req, yo) {
   const area = txt_(req.area), sec = txt_(req.sec);
   if (!puedeArea_(yo, area)) throw new Error('Solo el titular del cargo y los gestores pueden modificar este apartado');
   if (!/^[a-z0-9-]{1,40}$/.test(sec)) throw new Error('Apartado no válido');
-  const prev = req.id ? filas_('Registros').filter(function (x) { return x.id === req.id; })[0] : null;
+  let prev = req.id ? filas_('Registros').filter(function (x) { return x.id === req.id; })[0] : null;
   if (prev && (prev.area !== area || prev.seccion !== sec)) throw new Error('Registro no válido');
+  // Saldo inicial de tesorería: uno solo; el tesorero lo fija la primera vez y después solo con permiso de un gestor.
+  const saldo = area === 'tesoreria' && sec === 'saldo-inicial';
+  if (saldo) {
+    prev = prev || filas_('Registros').filter(function (x) { return x.area === area && x.seccion === sec; })[0] || null;
+    if (prev && !yo.gestor && (function () { try { return JSON.parse(prev.datos || '{}').abierto !== '1'; } catch (e) { return true; } })())
+      throw new Error('El saldo inicial ya está fijado. Para cambiarlo, un gestor tiene que dar permiso.');
+  }
   const d = {};
   Object.keys(req.datos || {}).slice(0, 40).forEach(function (k) { if (/^[a-zA-Z0-9]{1,30}$/.test(k)) d[k] = txt_(req.datos[k]); });
+  if (saldo) { d.abierto = ''; d.fijadoPor = yo.email; d.fijadoEl = ahora_(); }
   const fila = { id: prev ? prev.id : Utilities.getUuid().slice(0, 13), area: area, seccion: sec, datos: JSON.stringify(d), actualizado: ahora_(), autor: yo.email };
   if (!prev) fila.creado = ahora_();
   if (req.archivo && req.archivo.datos) {
@@ -1229,6 +1238,7 @@ function borrarRegistro_(req, yo) {
   const prev = filas_('Registros').filter(function (x) { return x.id === req.id; })[0];
   if (!prev) return true;
   if (!puedeArea_(yo, prev.area)) throw new Error('Solo el titular del cargo y los gestores pueden modificar este apartado');
+  if (prev.seccion === 'saldo-inicial' && !yo.gestor) throw new Error('Solo un gestor puede borrar el saldo inicial');
   if (prev.fileId) { try { DriveApp.getFileById(prev.fileId).setTrashed(true); } catch (e) {} }
   borrar_('Registros', function (r) { return r.id === req.id; });
   return true;
@@ -1267,4 +1277,13 @@ function solicitudes_() {
   if (!sh || sh.getLastRow() < 1) return { hoja: '', cabecera: [], filas: [] };
   const v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 501), sh.getLastColumn()).getDisplayValues();
   return { hoja: sh.getName(), cabecera: v[0], filas: v.slice(1).filter(function (f) { return f.some(function (x) { return String(x).trim(); }); }) };
+}
+
+/* Un gestor permite que el tesorero vuelva a fijar el saldo inicial (una vez). */
+function abrirSaldo_(req, yo) {
+  const prev = filas_('Registros').filter(function (x) { return x.area === 'tesoreria' && x.seccion === 'saldo-inicial'; })[0];
+  if (!prev) throw new Error('Todavía no hay saldo inicial');
+  const d = JSON.parse(prev.datos || '{}'); d.abierto = '1'; d.abiertoPor = yo.email;
+  upsert_('Registros', ['id'], { id: prev.id, datos: JSON.stringify(d), actualizado: ahora_() });
+  return registros_().filter(function (r) { return r.id === prev.id; })[0];
 }
