@@ -15,7 +15,7 @@ const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'instdesc', 'obs', 'alta', 'actualizado', 'cargo', 'tutor'],
+  Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
@@ -65,7 +65,9 @@ function validaciones_() {
   };
   lista('voz', VOCES);
   lista('chaqueta', ['propiedad', 'cesion']);
-  lista('instrumento', ['propiedad', 'cesion']);
+  lista('instrumento', ['propiedad', 'cesion', 'no']);
+  lista('cornetaPistones', ['propiedad', 'cesion', 'no']);
+  lista('mantolin', ['propiedad', 'cesion', 'no']);
   lista('cargo', CARGOS);
 }
 
@@ -81,7 +83,7 @@ function doPost(e) {
     const req = JSON.parse(e.postData.contents || '{}');
     const email = verificar_(req.token);
     const yo = quienSoy_(email);
-    if (!yo.acceso) return json_({ ok: false, error: 'sin_acceso', email: email });
+    if (!yo.acceso || !email) return json_({ ok: false, error: 'sin_acceso' });
     const fn = ACCIONES[req.action];
     if (!fn) return json_({ ok: false, error: 'accion_desconocida' });
     if (fn.gestor && !yo.gestor) return json_({ ok: false, error: 'solo_gestores' });
@@ -111,6 +113,7 @@ const ACCIONES = {
   borrarPartitura: { escribe: true, gestor: true, run: borrarPartitura_ },
   altas: { escribe: true, gestor: true, run: altas_ },
   baja: { escribe: true, gestor: true, run: baja_ },
+  reabrirFicha: { escribe: true, gestor: true, run: reabrirFicha_ },
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
   gestores: { escribe: true, gestor: true, run: gestores_ }
 };
@@ -198,21 +201,61 @@ function vePartitura_(vozPartitura, vozComp) {
 /* ------------------------------------------------------------------ */
 /* Escritura                                                            */
 /* ------------------------------------------------------------------ */
-const CAMPOS_FICHA = ['nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'instdesc', 'obs'];
+/* Ficha: dni, dirección, localidad, cp y emergencia ya no se usan (las columnas
+   se mantienen en la hoja para no descolocar los datos). */
+const CAMPOS_FICHA = ['nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'cornetaPistones', 'seriePistones', 'mantolin'];
+const PCN = ['propiedad', 'cesion', 'no'];
+
+/* Devuelve la lista de datos que faltan para dar la ficha por completa. */
+function faltanEnFicha_(f) {
+  const falta = [];
+  const año = new Date().getFullYear();
+  if (!f.nombre) falta.push('nombre');
+  if (!f.apellidos) falta.push('apellidos');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.nacimiento || '')) falta.push('fecha de nacimiento');
+  if (String(f.telefono || '').replace(/\D/g, '').length < 9) falta.push('teléfono');
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.emailContacto || '')) falta.push('correo de contacto');
+  if (!/^\d{4}$/.test(String(f.ingreso || '')) || Number(f.ingreso) < 1950 || Number(f.ingreso) > año) falta.push('año de ingreso');
+  if (VOCES.indexOf(f.voz) < 0) falta.push('voz');
+  if (['propiedad', 'cesion'].indexOf(f.chaqueta) < 0) falta.push('chaqueta');
+  if (!f.talla) falta.push('talla de chaqueta');
+  if (f.voz === 'Corneta') {
+    if (PCN.indexOf(f.instrumento) < 0) falta.push('corneta Do/Re');
+    else if (f.instrumento !== 'no' && !f.nserie) falta.push('nº de serie de la corneta Do/Re');
+    if (PCN.indexOf(f.cornetaPistones) < 0) falta.push('corneta de pistones');
+    else if (f.cornetaPistones !== 'no' && !f.seriePistones) falta.push('nº de serie de la corneta de pistones');
+    if (PCN.indexOf(f.mantolin) < 0) falta.push('gala/mantolín');
+  } else if (f.voz && f.voz !== SINPART) {
+    if (['propiedad', 'cesion'].indexOf(f.instrumento) < 0) falta.push('instrumento');
+    else if (!f.nserie) falta.push('nº de serie del instrumento');
+  }
+  return falta;
+}
 
 function guardarFicha_(req, yo) {
   const email = String(req.email || yo.email).toLowerCase();
   if (email !== yo.email && !yo.gestor && (yo.tutelados || []).indexOf(email) < 0) throw new Error('Solo puedes editar tu ficha o la de las personas a tu cargo');
-  const f = req.ficha || {};
-  if (!txt_(f.nombre)) throw new Error('El nombre es obligatorio');
-  if (VOCES.indexOf(f.voz) < 0) throw new Error('Voz no válida');
-  const fila = { email: email, actualizado: ahora_() };
-  CAMPOS_FICHA.forEach(function (k) { fila[k] = txt_(f[k]); });
-  if (['propiedad', 'cesion', ''].indexOf(fila.chaqueta) < 0) fila.chaqueta = '';
-  if (['propiedad', 'cesion', ''].indexOf(fila.instrumento) < 0) fila.instrumento = '';
   const prev = filas_('Componentes').filter(function (c) { return c.email === email; })[0];
   if (!prev && !yo.gestor) throw new Error('No estás dado de alta');
+  if (!yo.gestor && prev && prev.fichaCompleta) throw new Error('La ficha ya está cerrada. Para cualquier cambio, contacta con la junta.');
+  const f = req.ficha || {};
+  const fila = { email: email, actualizado: ahora_() };
+  CAMPOS_FICHA.forEach(function (k) { fila[k] = txt_(f[k]); });
+  ['chaqueta'].forEach(function (k) { if (['propiedad', 'cesion', ''].indexOf(fila[k]) < 0) fila[k] = ''; });
+  ['instrumento', 'cornetaPistones', 'mantolin'].forEach(function (k) { if (PCN.concat(['']).indexOf(fila[k]) < 0) fila[k] = ''; });
+  if (fila.voz !== 'Corneta') { fila.cornetaPistones = ''; fila.seriePistones = ''; fila.mantolin = ''; }
+  if (fila.voz === SINPART) { fila.instrumento = ''; fila.nserie = ''; }
+  if (fila.instrumento === 'no') fila.nserie = '';
+  if (fila.cornetaPistones === 'no') fila.seriePistones = '';
+  if (!txt_(fila.nombre)) throw new Error('El nombre es obligatorio');
+  if (fila.voz && VOCES.indexOf(fila.voz) < 0) throw new Error('Voz no válida');
+  const falta = faltanEnFicha_(fila);
+  if (!yo.gestor && falta.length) throw new Error('Faltan datos: ' + falta.join(', '));
   fila.alta = prev ? prev.alta : ahora_();
+  if (yo.gestor) {
+    if (f.reabrir === true) fila.fichaCompleta = '';
+    else fila.fichaCompleta = prev && prev.fichaCompleta ? prev.fichaCompleta : '';
+  } else fila.fichaCompleta = ahora_();
   if (yo.gestor && CARGOS.indexOf(f.cargo) >= 0) fila.cargo = f.cargo;
   else fila.cargo = prev && prev.cargo ? prev.cargo : 'Componente';
   if (yo.gestor && f.tutor !== undefined) {
@@ -222,6 +265,13 @@ function guardarFicha_(req, yo) {
   } else fila.tutor = prev ? (prev.tutor || '') : '';
   upsert_('Componentes', ['email'], fila);
   return fila;
+}
+
+function reabrirFicha_(req) {
+  const email = String(req.email || '').toLowerCase();
+  if (!filas_('Componentes').some(function (c) { return c.email === email; })) throw new Error('Componente no encontrado');
+  upsert_('Componentes', ['email'], { email: email, fichaCompleta: '' });
+  return true;
 }
 
 function responder_(req, yo) {
