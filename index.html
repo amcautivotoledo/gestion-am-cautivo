@@ -633,14 +633,14 @@ function fSvg(f,edit,evId){
  const sel=S.fPick;
  const icono=(x,y,col,op)=>`<g opacity="${op}" transform="translate(${x} ${y}) scale(${k}) translate(${-x} ${-y})"><circle cx="${x}" cy="${y-13}" r="9.5" fill="${col}"/><path d="M${x-15} ${y+12}c0-12 6.5-17 15-17s15 5 15 17z" fill="${col}"/></g>`;
  let s=`<svg viewBox="0 0 ${W} ${H}" class="fsvg" role="img" aria-label="Formación" style="--fk:${k}">`;
- if(f.tipo==='concierto'&&np)s+=`<text x="40" y="${top+18}" class="fl">Percusión</text><rect x="20" y="${top}" width="${W-40}" height="${np*gp+20}" rx="10" fill="none" stroke="#272A30"/>`;
- if(f.tipo==='concierto'&&nc)s+=`<text x="40" y="${top+pH+22}" class="fl">Cornetas (de pie)</text><rect x="20" y="${top+pH+4}" width="${W-40}" height="${gp+12}" rx="10" fill="none" stroke="#272A30" stroke-dasharray="6 4"/>`;
+ if(f.tipo==='concierto'&&np)s+=`<text x="40" y="${top+18}" class="fl">Percusión</text><rect x="20" y="${top}" width="${W-40}" height="${np*gp+20}" rx="10" fill="none" stroke="#4b5563"/>`;
+ if(f.tipo==='concierto'&&nc)s+=`<text x="40" y="${top+pH+22}" class="fl">Cornetas (de pie)</text><rect x="20" y="${top+pH+4}" width="${W-40}" height="${gp+12}" rx="10" fill="none" stroke="#4b5563" stroke-dasharray="6 4"/>`;
  if(f.tipo==='concierto'){const b=sitios.filter(x=>x.zona==='band');if(b.length){const xs=b.map(x=>x.x),ys=b.map(x=>x.y);s+=`<text x="${(Math.min(...xs)+Math.max(...xs))/2}" y="${Math.max(...ys)+52*k}" text-anchor="middle" class="fl">Banderín y liras</text>`}}
  if(f.tipo==='concierto')s+=`<g opacity=".9"><rect x="${cx-34}" y="${cy-14}" width="68" height="26" rx="6" fill="none" stroke="#9ca3af" stroke-dasharray="4 3"/><text x="${cx}" y="${cy+4}" text-anchor="middle" class="fl">Director</text></g>`;
- else s+=`<text x="${W/2}" y="40" text-anchor="middle" class="fl">▲ Sentido de la marcha ▲</text><line x1="${W/2-140}" y1="56" x2="${W/2+140}" y2="56" stroke="#374151"/>${cab?`<text x="40" y="${y0-12}" class="fl">Banda</text><line x1="20" y1="${y0-40}" x2="${W-20}" y2="${y0-40}" stroke="#272A30"/>`:''}`;
+ else s+=`<text x="${W/2}" y="40" text-anchor="middle" class="fl">▲ Sentido de la marcha ▲</text><line x1="${W/2-140}" y1="56" x2="${W/2+140}" y2="56" stroke="#374151"/>${cab?`<text x="40" y="${y0-12}" class="fl">Banda</text><line x1="20" y1="${y0-40}" x2="${W-20}" y2="${y0-40}" stroke="#4b5563"/>`:''}`;
  for(const st of sitios){
   const u=f.asig[st.id];
-  if(!u){s+=`<g data-seat="${st.id}" class="${edit?'seat':''}${sel&&sel.seat===st.id?' sel':''}"><circle cx="${st.x}" cy="${st.y-4}" r="${edit?17*k:5*k}" fill="${edit?'transparent':'#272A30'}" stroke="${edit?'#4b5563':'none'}" stroke-dasharray="4 3"/></g>`;continue}
+  if(!u){s+=`<g data-seat="${st.id}" class="${edit?'seat':''}${sel&&sel.seat===st.id?' sel':''}"><circle cx="${st.x}" cy="${st.y-4}" r="${edit?17*k:11*k}" fill="${edit?'rgba(156,163,175,.14)':'rgba(156,163,175,.10)'}" stroke="#9CA3AF" stroke-opacity="${edit?.9:.6}" stroke-width="${1.6*k}" stroke-dasharray="${4*k} ${3*k}"/></g>`;continue}
   const i=fInfo(u,f),r=evId?resp(u,evId):null;const no=r?.e==='no',pe=evId&&!r;
   const mio=P().includes(u),selc=sel&&sel.email===u;
   s+=`<g data-seat="${st.id}" class="${edit?'seat':''}">${selc||mio?`<circle cx="${st.x}" cy="${st.y-4}" r="${25*k}" fill="none" stroke="${selc?'#F3F4F6':'#F3F4F6'}" stroke-width="${selc?3:2}"${mio&&!selc?' stroke-dasharray="3 3"':''}/>`:''}${icono(st.x,st.y,colVoz(i.v),no?.35:pe?.6:1)}${no?`<path d="M${st.x-13} ${st.y-17}l26 26M${st.x+13} ${st.y-17}l-26 26" stroke="#ef4444" stroke-width="4" stroke-linecap="round"/>`:''}<text x="${st.x}" y="${st.y+29*k}" text-anchor="middle" class="fn" style="font-size:${14*k}px">${esc(i.n.split(' ')[0])}${pe?'?':''}</text></g>`;
