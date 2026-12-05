@@ -154,6 +154,7 @@ const ACCIONES = {
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
   archivo: { run: archivo_ },
   abrirSaldo: { escribe: true, gestor: true, run: abrirSaldo_ },
+  copiaMensualAhora: { gestor: true, run: function () { copiaMensual_(); return estadoCopias_(); } },
   copiaAhora: { escribe: true, gestor: true, run: function () { copiaSeguridad_(); return estadoCopias_(); } },
   comprobarAhora: { gestor: true, run: function () { comprobacion_(true); return estadoCopias_(); } },
   guardarMarcha: { escribe: true, run: guardarMarcha_ },
@@ -1304,7 +1305,8 @@ function abrirSaldo_(req, yo) {
    - A las 03:00 se comprueba que todo esté bien; si algo falla, se avisa por correo a la
      cuenta de la agrupación explicando cómo arreglarlo. */
 const CARPETA_COPIAS = 'Copias de seguridad AM Cautivo';
-const HORA_COPIA = '02:50', HORA_COMPROBACION = '03:00';
+const HORA_COPIA = '02:50', HORA_COMPROBACION = '03:00', HORA_MENSUAL = '03:10';
+const COPIA_MENSUAL_A = 'sebastiantorresgr@gmail.com';   // recibe el día 1 de cada mes la copia en Excel
 
 function req0(e) { try { return JSON.parse(e.postData.contents || '{}').action || ''; } catch (x) { return ''; } }
 
@@ -1325,6 +1327,7 @@ function tareasNocturnas_() {
   const props = PropertiesService.getScriptProperties(), hoy = hoyMadrid_(), h = horaMadrid_();
   if (h >= HORA_COPIA && props.getProperty('bk_dia') !== hoy) { copiaSeguridad_(); return; }
   if (h >= HORA_COMPROBACION && props.getProperty('chk_dia') !== hoy) { comprobacion_(false); return; }
+  if (hoy.slice(8) === '01' && h >= HORA_MENSUAL && props.getProperty('mes_env') !== hoy.slice(0, 7)) { copiaMensual_(); return; }
   if (props.getProperty('bk_pend') === '1' && (h < '07:00' || h > '23:00')) espejarArchivos_(Date.now() + 4 * 60000);
 }
 
@@ -1406,6 +1409,8 @@ function comprobacion_(manual) {
       if (faltan.length) problema_(p, 'La copia de seguridad de hoy está incompleta (pestañas: ' + faltan.join(', ') + ').', 'Ejecuta «copiaSeguridadAhora» en Apps Script para hacer una copia nueva. Si se repite, revisa el espacio libre de Google Drive.');
     } catch (err) { problema_(p, 'No se puede abrir la copia de seguridad de hoy (' + err + ').', 'Comprueba que no se ha borrado la carpeta «' + CARPETA_COPIAS + '» de Google Drive y ejecuta «copiaSeguridadAhora».'); }
   }
+  const mErr = (function () { try { return JSON.parse(props.getProperty('mes_ultima') || 'null'); } catch (e) { return null; } })();
+  if (mErr && mErr.error && !props.getProperty('chk_vista_mes_' + mErr.f)) { problema_(p, 'No se pudo enviar la copia mensual a ' + COPIA_MENSUAL_A + ' (' + mErr.error + ').', 'En la app, Ajustes → Copias de seguridad → «Enviar copia mensual ahora». Si vuelve a fallar, en Apps Script ejecuta «copiaMensualAhora» y acepta los permisos que pida.'); props.setProperty('chk_vista_mes_' + mErr.f, '1'); }
   if (props.getProperty('bk_pend') === '1') avisos.push({ que: 'Todavía se están copiando partituras y documentos a la carpeta de copias.', como: 'No hace falta hacer nada: se termina solo durante la noche. Si sigue así varios días, avisa.' });
   // 2. Pestañas y columnas
   Object.keys(HOJAS).forEach(function (n) {
@@ -1455,9 +1460,42 @@ function comprobacion_(manual) {
 function estadoCopias_() {
   const props = PropertiesService.getScriptProperties(), j = function (k) { try { return JSON.parse(props.getProperty(k) || 'null'); } catch (e) { return null; } };
   let url = ''; try { const it = DriveApp.getFoldersByName(CARPETA_COPIAS); if (it.hasNext()) url = it.next().getUrl(); } catch (e) {}
-  return { ultima: j('bk_ultima'), error: j('bk_error'), comprobacion: j('chk_ultima'), archivosPendientes: props.getProperty('bk_pend') === '1', archivosOk: props.getProperty('bk_arch_ok') || '', carpeta: url };
+  return { mensual: j('mes_ultima'), mensualA: COPIA_MENSUAL_A, ultima: j('bk_ultima'), error: j('bk_error'), comprobacion: j('chk_ultima'), archivosPendientes: props.getProperty('bk_pend') === '1', archivosOk: props.getProperty('bk_arch_ok') || '', carpeta: url };
 }
 
 /* Para ejecutar a mano desde el editor. */
 function copiaSeguridadAhora() { copiaSeguridad_(); Logger.log(JSON.stringify(estadoCopias_())); }
 function comprobarAhora() { Logger.log(JSON.stringify(comprobacion_(true))); }
+
+/* El día 1 de cada mes (03:10) se envía la copia completa en Excel a COPIA_MENSUAL_A,
+   para tener una copia fuera de la cuenta de la agrupación. */
+function copiaMensual_() {
+  const props = PropertiesService.getScriptProperties(), hoy = hoyMadrid_();
+  props.setProperty('mes_env', hoy.slice(0, 7));
+  const reg = { f: ahora_(), a: COPIA_MENSUAL_A };
+  try {
+    const ss = SpreadsheetApp.getActive();
+    const r = UrlFetchApp.fetch('https://docs.google.com/spreadsheets/d/' + ss.getId() + '/export?format=xlsx', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) throw new Error('Google no dejó exportar la hoja (código ' + r.getResponseCode() + ')');
+    const mes = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM');
+    const xlsx = r.getBlob().setName('Copia AM Cautivo ' + mes + '.xlsx');
+    let nArch = 0;
+    [carpeta_(), carpetaJunta_()].forEach(function (f) { const it = f.getFiles(); while (it.hasNext()) { it.next(); nArch++; } });
+    MailApp.sendEmail({
+      to: COPIA_MENSUAL_A,
+      subject: 'Copia de seguridad mensual · AM Cautivo · ' + mes,
+      htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5"><p>Se adjunta la copia de seguridad mensual de la app de la <b>Agrupación Musical Cautivo</b> (' + esc_(fechaHoy_()) + '): todas las pestañas de la hoja de cálculo en Excel (componentes, calendario, respuestas, asistencia, formaciones, marchas y registros de la junta).</p>' +
+        '<p>Las partituras, guiones y documentos (' + nArch + ' archivos) no caben en un correo: están en Google Drive de la cuenta de la agrupación, en «' + CARPETA_PARTITURAS + '», «' + CARPETA_JUNTA + '» y en la carpeta de copias «' + CARPETA_COPIAS + '».</p>' +
+        '<p><b>Guarda este archivo en un sitio seguro:</b> contiene datos personales de los componentes.</p><p style="color:#888">Agrupación Musical Cautivo - Toledo<br>#SuenaLaImperial</p></div>',
+      attachments: [xlsx], name: 'AM Cautivo'
+    });
+    reg.ok = true; reg.bytes = xlsx.getBytes().length;
+  } catch (err) {
+    reg.error = String(err && err.message || err);
+  }
+  props.setProperty('mes_ultima', JSON.stringify(reg));
+  if (reg.error) throw new Error(reg.error);
+  return reg;
+}
+function fechaHoy_() { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'dd/MM/yyyy'); }
+function copiaMensualAhora() { Logger.log(JSON.stringify(copiaMensual_())); }
