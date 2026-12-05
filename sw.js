@@ -2,8 +2,8 @@
 // abrirla rápido. Siempre intenta descargar la versión más reciente de la
 // web; solo usa la copia guardada si no hay conexión. Los datos (servidor de
 // Google) nunca se guardan aquí.
-const CACHE = 'amc-v1';
-const BASICOS = ['./', 'index.html', 'escudo.png', 'manifest.webmanifest', 'iconos/icono-192.png'];
+const CACHE = 'amc-v2';
+const BASICOS = ['./', 'index.html', 'escudo.png', 'manifest.webmanifest', 'iconos/icono-192.png', 'iconos/escudo-cargo.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASICOS)).then(() => self.skipWaiting()));

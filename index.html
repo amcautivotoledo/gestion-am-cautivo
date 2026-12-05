@@ -195,6 +195,15 @@ dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;color:var(--ice)}
  table{font-size:14px}th,td{padding:7px 4px}
  .stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mut);font-size:13px}
 }
+.cargos{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.cargo{position:relative;display:flex;align-items:center;gap:16px;padding:16px 20px;background:var(--panel,#181A1F);border:1px solid #272A30;border-radius:22px 22px 22px 6px;color:#F3F4F6;text-decoration:none;transition:border-color .15s,transform .15s}
+.cargo:hover,.cargo:focus-visible{border-color:#9CA3AF;transform:translateY(-1px)}
+.cargo img{width:44px;height:auto;flex:none}
+.cargo .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cargo .t b{font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:600;line-height:1.1}
+.cargo .t span{font-size:14px;color:#9CA3AF}
+.cargo .fl{font-size:26px;color:#9CA3AF}
+.cargo-cab{display:flex;align-items:center;gap:18px;margin:4px 0 20px}.cargo-cab img{width:56px}.cargo-cab h2{margin:0}.cargo-cab .sub{color:#9CA3AF}
 </style>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
@@ -232,8 +241,8 @@ const TR={bus:'Bus de la banda',propio:'Por sus medios'};
 function camposActuacion(uid,e,r,p,req){const men=esMenor(uid,e.fecha),sabe=edadEn(S.mi[uid]?.nacimiento,e.fecha)!==null;return `<fieldset style="margin-top:12px"><legend>Transporte *</legend><div class="radios"><label><input type="radio" name="${p}-tr" value="bus"${r?.tr==='bus'?' checked':''}${req?' required':''}> Bus de la banda</label><label><input type="radio" name="${p}-tr" value="propio"${r?.tr==='propio'?' checked':''}> Por mis medios</label></div></fieldset>${men||!sabe?`<label for="${p}-ac" style="margin-top:12px">${men?'Nombre del acompañante (menor de edad) *':'Si es menor de edad, nombre del acompañante'}</label><input type="text" id="${p}-ac" value="${esc(r?.ac||'')}"${men&&req?' required':''}>`:''}`}
 const cargoDe=id=>S.mi[id]?.cargo||'Componente';
 const MOTIVOS=['Médico','Trabajo','Estudios','Motivo familiar','Viaje','Otro'];
-const VIEWS_G=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha'],['ajustes','Ajustes']];
-const VIEWS_J=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha']];
+const VIEWS_G=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha'],['junta','Junta'],['ajustes','Ajustes']];
+const VIEWS_J=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['asistencia','Asistencia'],['componentes','Componentes'],['partituras','Partituras'],['mi-ficha','Mi ficha'],['junta','Junta']];
 const VIEWS_C=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['partituras','Mis partituras'],['mi-ficha','Mi ficha']];
 const CFG=window.APP_CONFIG||{};
 const S={cfg:{},ev:{},part:{},mi:{},resp:{},ctl:{},gest:[],hoja:'',uid:null,gestor:false,prop:false,view:'inicio',mes:null,partVoz:'',asisEv:'',compVoz:'',dirty:false,loaded:false,cargando:false};
@@ -551,6 +560,16 @@ function invPanel(){
  if(rv.length)h+=`<details style="margin-top:12px"${mal.length?'':' open'}><summary class="mut" style="cursor:pointer">Filas de la hoja sin invitación propia (${rv.length})</summary><p class="mut" style="font-size:13px;margin:8px 0">Por esto el número de invitaciones no coincide con el de filas de Componentes.</p>${rv.map(r=>`<div class="file"><span class="nm">${esc(r.nombre)}${r.email?`<br><span class="mut" style="font-size:13px">${esc(r.email)}</span>`:''}<br><span style="font-size:13px">${esc(r.motivo)}</span></span></div>`).join('')}</details>`;
  return h+'</div>';
 }
+/* Junta: gestión global de la banda (solo junta de gobierno y gestores) */
+const AREAS=[['direccion','Dirección musical',['Dirección Musical']],['presidencia','Presidencia',['Presidente','Vicepresidente']],['secretaria','Secretaría',['Secretario/RRSS']],['tesoreria','Tesorería',['Tesorero']],['uniformidad','Uniformidad',['Uniformidad']],['instrumentacion','Instrumentación',['Instrumentos']],['comunicacion','Comunicación',['Comunicación']],['protocolo','Protocolo',['Protocolo']]];
+function titulares(a){const ms=Object.keys(S.mi).filter(id=>S.mi[id]&&a[2].includes(S.mi[id].cargo));return a[2].map(c=>[c,ms.filter(id=>S.mi[id].cargo===c).map(nombre)]).filter(x=>x[1].length)}
+function subCargo(a){const t=titulares(a);if(!t.length)return '<span class="mut">Sin asignar</span>';return t.map(([c,ns],i)=>esc((i&&c==='Vicepresidente'?'Vicepresidencia: ':'')+ns.join(', '))).join('<br>')}
+V.junta=()=>{
+ if(!S.ver)return '';
+ const a=AREAS.find(x=>x[0]===S.jArea);
+ if(a)return `<div class="head"><a class="btn sm" href="#junta">← Junta</a></div><div class="cargo-cab"><img src="iconos/escudo-cargo.png" alt=""><div><h2>${esc(a[1])}</h2><div class="sub">${subCargo(a)}</div></div></div><div class="pan"><p class="mut">Aquí irá la gestión de ${esc(a[1].toLowerCase())}. Lo iremos construyendo.</p></div>`;
+ return `<div class="head"><h2>Junta de gobierno</h2></div><p class="mut" style="margin:-6px 0 20px">Gestión global de la agrupación. Solo la ven la junta de gobierno y los gestores.</p><div class="cargos">${AREAS.map(a=>`<a class="cargo" href="#junta/${a[0]}"><img src="iconos/escudo-cargo.png" alt=""><span class="t"><b>${esc(a[1])}</b><span>${subCargo(a)}</span></span><span class="fl" aria-hidden="true">›</span></a>`).join('')}</div>`;
+};
 V.ajustes=()=>{
  return `<div class="head"><h2>Ajustes de la agrupación</h2><div class="sp"></div>${S.hoja?`<a class="btn" href="${esc(S.hoja)}" target="_blank" rel="noopener">Abrir la hoja de cálculo</a>`:''}</div>${invPanel()}<div class="grid2"><div><div class="pan"><form class="f" id="cfgf"><div class="w"><label for="cf-nombre">Nombre de la agrupación</label><input type="text" id="cf-nombre" value="${esc(S.cfg.nombre||'')}" placeholder="Agrupación Musical Cautivo"></div><div class="w"><label for="cf-sub">Subtítulo</label><input type="text" id="cf-sub" value="${esc(S.cfg.subtitulo||'')}" placeholder="Toledo"></div><div class="w acts" style="margin:0"><button class="btn pri">Guardar</button></div></form></div>
  <div class="pan"><h3>Junta de gobierno (gestores)</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Estas cuentas pueden programar, subir partituras, pasar lista y ver todas las fichas. El cargo de junta (en la ficha) solo da visión completa en modo consulta; el acceso de gestor se da aquí.</p>${S.gest.map(g=>`<div class="file"><span class="nm">${esc(S.mi[g.email]?.nombre?nombre(g.email):g.email)}${S.mi[g.email]?.nombre?`<br><span class="mut" style="font-size:13px">${esc(g.email)}</span>`:''}</span><span class="pill ${g.origen==='cargo'?'ces':'pro'}">${esc(g.origen==='propietario'?'Cuenta de la banda':g.origen==='cargo'?(g.cargo||cargoDe(g.email)):'Acceso de gestor')}</span>${g.email===S.uid?'<span class="mut" style="font-size:14px">tú</span>':''}${g.origen==='lista'?`<button class="btn sm ko" data-act="quitar-gest" data-u="${esc(g.email)}">Quitar</button>`:''}</div>`).join('')}<form id="gestf" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input type="email" id="gest-em" required placeholder="correo@gmail.com" aria-label="Correo del nuevo gestor" style="flex:1;min-width:12em"><button class="btn pri">Añadir gestor</button></form></div></div>
@@ -573,7 +592,7 @@ function filtrar(){
  if(pq)for(const s of document.querySelectorAll('.obra'))s.hidden=!!pq.value&&!s.dataset.s.includes(pq.value.toLowerCase());
  if(cq)for(const r of document.querySelectorAll('tr[data-s]'))r.hidden=!!cq.value&&!r.dataset.s.includes(cq.value.toLowerCase());
 }
-function go(){if(!S.loaded||!token)return;const h=location.hash.slice(1);S.view=V[h]?h:'inicio';S.dirty=false;render(true);window.scrollTo(0,0)}
+function go(){if(!S.loaded||!token)return;let h=location.hash.slice(1);S.jArea='';if(h.startsWith('junta/')){S.jArea=AREAS.some(a=>a[0]===h.slice(6))?h.slice(6):'';h='junta'}if(h==='junta'&&!S.ver)h='inicio';S.view=V[h]?h:'inicio';S.dirty=false;render(true);window.scrollTo(0,0)}
 window.addEventListener('hashchange',go);
 
 /* ---------- event modal ---------- */
