@@ -861,7 +861,7 @@ function formacionesPara_(comps) {
 function guardarFormacion_(req) {
   const f = req.formacion || {};
   if (!/^(base_concierto|base_calle|ev_[\w-]+)$/.test(String(f.id || ''))) throw new Error('Formación no válida');
-  if (['concierto', 'calle'].indexOf(f.tipo) < 0) throw new Error('Tipo de formación no válido');
+  if (['concierto', 'calle', 'pie'].indexOf(f.tipo) < 0) throw new Error('Tipo de formación no válido');
   const config = JSON.stringify(f.config || {}), asig = JSON.stringify(f.asig || {});
   if (config.length + asig.length > 45000) throw new Error('La formación es demasiado grande');
   upsert_('Formaciones', ['id'], { id: f.id, tipo: f.tipo, evento: txt_(f.evento), config: config, asig: asig, actualizado: ahora_() });
