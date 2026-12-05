@@ -15,7 +15,7 @@ const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta'],
+  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
@@ -224,7 +224,7 @@ function vePartitura_(vozPartitura, vozComp) {
 /* ------------------------------------------------------------------ */
 /* Escritura                                                            */
 /* ------------------------------------------------------------------ */
-const CAMPOS_FICHA = ['nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'cornetaPistones', 'seriePistones', 'mantolin'];
+const CAMPOS_FICHA = ['tutorNombre', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'cornetaPistones', 'seriePistones', 'mantolin'];
 const PCN = ['propiedad', 'cesion', 'no'];
 
 /* Devuelve la lista de datos que faltan para dar la ficha por completa. */
@@ -238,6 +238,7 @@ function faltanEnFicha_(f) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.emailContacto || '')) falta.push('correo de contacto');
   if (!/^\d{4}$/.test(String(f.ingreso || '')) || Number(f.ingreso) < 1950 || Number(f.ingreso) > año) falta.push('año de ingreso');
   if (VOCES.indexOf(f.voz) < 0) falta.push('voz');
+  if (f.tutor && !f.tutorNombre) falta.push('nombre del tutor');
   if (['propiedad', 'cesion'].indexOf(f.chaqueta) < 0) falta.push('chaqueta');
   if (!f.talla) falta.push('talla de chaqueta');
   if (f.voz === 'Corneta') {
@@ -271,6 +272,12 @@ function guardarFicha_(req, yo) {
   if (fila.cornetaPistones === 'no') fila.seriePistones = '';
   if (!txt_(fila.nombre)) throw new Error('El nombre es obligatorio');
   if (fila.voz && VOCES.indexOf(fila.voz) < 0) throw new Error('Voz no válida');
+  if (yo.gestor && f.tutor !== undefined) {
+    const t = txt_(f.tutor).toLowerCase();
+    if (t && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) throw new Error('El correo del tutor no es válido');
+    fila.tutor = t;
+  } else fila.tutor = prev ? (prev.tutor || '') : '';
+  if (!fila.tutor) fila.tutorNombre = '';
   const falta = faltanEnFicha_(fila);
   if (!yo.gestor && falta.length) throw new Error('Faltan datos: ' + falta.join(', '));
   fila.alta = prev ? prev.alta : ahora_();
@@ -280,11 +287,6 @@ function guardarFicha_(req, yo) {
   } else fila.fichaCompleta = ahora_();
   if (yo.gestor && CARGOS.indexOf(f.cargo) >= 0) fila.cargo = f.cargo;
   else fila.cargo = prev && prev.cargo ? prev.cargo : 'Componente';
-  if (yo.gestor && f.tutor !== undefined) {
-    const t = txt_(f.tutor).toLowerCase();
-    if (t && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) throw new Error('El correo del tutor no es válido');
-    fila.tutor = t;
-  } else fila.tutor = prev ? (prev.tutor || '') : '';
   upsert_('Componentes', ['email'], fila);
   return fila;
 }
@@ -426,20 +428,21 @@ function responderPor_(req, yo) {
 
 function altas_(req) {
   const tutorAlta = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(req.tutor || '').trim()) ? String(req.tutor).trim().toLowerCase() : '';
+  const tutorNombreAlta = tutorAlta ? txt_(req.tutorNombre) : '';
   const existentes = filas_('Componentes').map(function (c) { return c.email; });
   const nuevos = [];
   (req.emails || []).forEach(function (raw) {
     const email = String(raw).trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email === propietario_() || existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) return;
     nuevos.push(email);
-    upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', tutor: tutorAlta, alta: ahora_(), actualizado: ahora_() });
+    upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', tutor: tutorAlta, tutorNombre: tutorNombreAlta, alta: ahora_(), actualizado: ahora_() });
   });
   (req.nombres || []).forEach(function (raw) {
     const partes = String(raw).trim().split(/\s+/);
     if (!partes[0]) return;
     const id = 'sin-correo-' + Utilities.getUuid().slice(0, 8);
     nuevos.push(id);
-    upsert_('Componentes', ['email'], { email: id, nombre: partes[0], apellidos: partes.slice(1).join(' '), voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: 'Componente', tutor: tutorAlta, alta: ahora_(), actualizado: ahora_() });
+    upsert_('Componentes', ['email'], { email: id, nombre: partes[0], apellidos: partes.slice(1).join(' '), voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: 'Componente', tutor: tutorAlta, tutorNombre: tutorNombreAlta, alta: ahora_(), actualizado: ahora_() });
   });
   return nuevos;
 }
