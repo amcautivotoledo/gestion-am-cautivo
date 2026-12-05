@@ -15,7 +15,7 @@ const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'dni', 'nacimiento', 'telefono', 'emailContacto', 'direccion', 'localidad', 'cp', 'emergencia', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta'],
+  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
@@ -38,16 +38,28 @@ const ESTADOS = { p: 'Presente', f: 'Falta', j: 'Justificada' };
 /* ------------------------------------------------------------------ */
 /* Configuración inicial: ejecútala una vez desde el editor.           */
 /* ------------------------------------------------------------------ */
+/* Columnas que se eliminaron de la hoja (se borran al ejecutar «configurar»). */
+const OBSOLETAS = { Componentes: ['dni', 'direccion', 'localidad', 'cp', 'emergencia'] };
+const RENOMBRADAS = { Componentes: { instdesc: 'nserie' } };
+
 function configurar() {
   const ss = SpreadsheetApp.getActive();
   ss.setSpreadsheetTimeZone('Europe/Madrid');
   Object.keys(HOJAS).forEach(function (n) {
     let sh = ss.getSheetByName(n);
     if (!sh) sh = ss.insertSheet(n);
-    const cab = HOJAS[n];
-    sh.getRange(1, 1, 1, cab.length).setValues([cab]).setFontWeight('bold').setBackground('#181A1F').setFontColor('#F3F4F6');
+    let real = sh.getLastColumn() ? sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0] : [];
+    // Renombrar columnas antiguas
+    const ren = RENOMBRADAS[n] || {};
+    real.forEach(function (k, i) { if (ren[k] && real.indexOf(ren[k]) < 0) { sh.getRange(1, i + 1).setValue(ren[k]); real[i] = ren[k]; } });
+    // Borrar columnas que ya no se usan (de derecha a izquierda)
+    const obs = OBSOLETAS[n] || [];
+    for (let i = real.length - 1; i >= 0; i--) if (obs.indexOf(real[i]) >= 0) { sh.deleteColumn(i + 1); real.splice(i, 1); }
+    // Añadir al final las columnas que falten
+    HOJAS[n].forEach(function (k) { if (real.indexOf(k) < 0) { real.push(k); sh.getRange(1, real.length).setValue(k); } });
+    sh.getRange(1, 1, 1, real.length).setFontWeight('bold').setBackground('#181A1F').setFontColor('#F3F4F6');
     sh.setFrozenRows(1);
-    sh.getRange(1, 1, sh.getMaxRows(), cab.length).setNumberFormat('@');
+    sh.getRange(1, 1, sh.getMaxRows(), real.length).setNumberFormat('@');
   });
   const def = ss.getSheetByName('Hoja 1') || ss.getSheetByName('Sheet1');
   if (def && def.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(def);
@@ -60,8 +72,9 @@ function configurar() {
 
 function validaciones_() {
   const sh = SpreadsheetApp.getActive().getSheetByName('Componentes');
-  const cab = HOJAS.Componentes, n = sh.getMaxRows() - 1;
+  const cab = cabecera_(sh), n = sh.getMaxRows() - 1;
   const lista = function (col, valores) {
+    if (cab.indexOf(col) < 0) return;
     const regla = SpreadsheetApp.newDataValidation().requireValueInList(valores, true).setAllowInvalid(false).build();
     sh.getRange(2, cab.indexOf(col) + 1, n, 1).setDataValidation(regla);
   };
@@ -209,8 +222,6 @@ function vePartitura_(vozPartitura, vozComp) {
 /* ------------------------------------------------------------------ */
 /* Escritura                                                            */
 /* ------------------------------------------------------------------ */
-/* Ficha: dni, dirección, localidad, cp y emergencia ya no se usan (las columnas
-   se mantienen en la hoja para no descolocar los datos). */
 const CAMPOS_FICHA = ['nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'cornetaPistones', 'seriePistones', 'mantolin'];
 const PCN = ['propiedad', 'cesion', 'no'];
 
@@ -376,11 +387,13 @@ function borrarPartitura_(req) {
 /* Componentes sin correo (por ejemplo, menores): se identifican con «sin-correo-…».
    No pueden entrar en la app; la junta gestiona su ficha, sus respuestas y su asistencia. */
 function asignarIdsSinCorreo_() {
-  const sh = hoja_('Componentes'), cab = HOJAS.Componentes, last = sh.getLastRow();
+  const sh = hoja_('Componentes'), cab = cabecera_(sh), last = sh.getLastRow();
   if (last < 2) return;
-  const datos = sh.getRange(2, 1, last - 1, 3).getDisplayValues();
+  const ie = cab.indexOf('email'), inn = cab.indexOf('nombre'), ia = cab.indexOf('apellidos');
+  if (ie !== 0 || inn < 0) return;
+  const datos = sh.getRange(2, 1, last - 1, cab.length).getDisplayValues();
   const faltan = [];
-  datos.forEach(function (r, i) { if (!r[0] && (r[1] || r[2])) faltan.push(i); });
+  datos.forEach(function (r, i) { if (!r[ie] && (r[inn] || (ia >= 0 && r[ia]))) faltan.push(i); });
   if (!faltan.length) return;
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -459,16 +472,31 @@ function hoja_(n) {
   return sh;
 }
 
+/* Nombres de columna tal y como están en la fila 1 de la pestaña: los datos
+   se leen y se escriben por nombre, no por posición. */
+function cabecera_(sh) {
+  const nc = sh.getLastColumn();
+  return nc ? sh.getRange(1, 1, 1, nc).getDisplayValues()[0].map(function (k) { return String(k).trim(); }) : [];
+}
+
 function filas_(n) {
-  const sh = hoja_(n), cab = HOJAS[n], last = sh.getLastRow();
-  if (last < 2) return [];
+  const sh = hoja_(n), cab = cabecera_(sh), last = sh.getLastRow();
+  if (last < 2 || !cab.length) return [];
   return sh.getRange(2, 1, last - 1, cab.length).getDisplayValues()
     .filter(function (r) { return r[0] !== ''; })
-    .map(function (r) { const o = {}; cab.forEach(function (k, i) { o[k] = r[i]; }); if (o.email) o.email = o.email.trim().toLowerCase(); return o; });
+    .map(function (r) {
+      const o = {};
+      HOJAS[n].forEach(function (k) { o[k] = ''; });
+      cab.forEach(function (k, i) { if (k) o[k] = r[i]; });
+      if (o.email) o.email = o.email.trim().toLowerCase();
+      return o;
+    });
 }
 
 function upsert_(n, claves, obj) {
-  const sh = hoja_(n), cab = HOJAS[n], last = sh.getLastRow();
+  const sh = hoja_(n), cab = cabecera_(sh), last = sh.getLastRow();
+  const faltan = Object.keys(obj).filter(function (k) { return HOJAS[n].indexOf(k) >= 0 && cab.indexOf(k) < 0; });
+  if (faltan.length) throw new Error('Faltan columnas en la pestaña ' + n + ' (' + faltan.join(', ') + '). Ejecuta «configurar».');
   const datos = last > 1 ? sh.getRange(2, 1, last - 1, cab.length).getDisplayValues() : [];
   const idx = claves.map(function (k) { return cab.indexOf(k); });
   let fila = -1;
@@ -482,8 +510,8 @@ function upsert_(n, claves, obj) {
 }
 
 function borrar_(n, pred) {
-  const sh = hoja_(n), cab = HOJAS[n], last = sh.getLastRow();
-  if (last < 2) return;
+  const sh = hoja_(n), cab = cabecera_(sh), last = sh.getLastRow();
+  if (last < 2 || !cab.length) return;
   const datos = sh.getRange(2, 1, last - 1, cab.length).getDisplayValues();
   for (let i = datos.length - 1; i >= 0; i--) {
     const o = {}; cab.forEach(function (k, j) { o[k] = k === 'email' ? datos[i][j].trim().toLowerCase() : datos[i][j]; });
