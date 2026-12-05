@@ -28,7 +28,7 @@ const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trom
 const PERC = ['Lira', 'Platillos', 'Caja', 'Tambor', 'Bombo'];
 const FUERA = ['Banderín', 'Escoltas', 'Junta de gobierno']; // fuera de instrumentación
 function sinInst_(v) { return FUERA.indexOf(v) >= 0; }
-const VOCES = VIENTO.concat(PERC, FUERA);
+const VOCES = FUERA.concat(VIENTO, PERC); // orden de todas las listas y documentos
 const TODAS = 'Todas las voces';
 const GPERC = 'Percusión';
 const CARGOS = ['Componente', 'Presidente', 'Vicepresidente', 'Secretario/RRSS', 'Tesorero', 'Protocolo', 'Comunicación', 'Uniformidad', 'Instrumentos', 'Dirección Musical'];
@@ -647,7 +647,7 @@ function htmlListado_(e, si, no, pe, resp, nombre) {
     h += '<table width="100%" style="width:100%;border-collapse:collapse;font-size:12px"><tr bgcolor="#eeeeee" style="background:#eeeeee;font-weight:bold"><td width="30">Nº</td><td width="' + (conMotivo ? '35%' : '55%') + '">Nombre y apellidos</td><td>Voz</td>' + (conMotivo ? '<td>Motivo</td>' : '') + '</tr>';
     lista.forEach(function (c, i) {
       const r = resp[c.email] || {};
-      if (sinInst_(c.voz) && (i === 0 || !sinInst_(lista[i - 1].voz))) h += '<tr><td colspan="' + (conMotivo ? 4 : 3) + '" style="font-size:11px;color:#555;padding-top:10px"><i>Fuera de instrumentación</i></td></tr>';
+      if (i === 0 || sinInst_(c.voz) !== sinInst_(lista[i - 1].voz)) h += '<tr><td colspan="' + (conMotivo ? 4 : 3) + '" style="font-size:11px;color:#555;padding-top:10px"><i>' + (sinInst_(c.voz) ? 'Fuera de instrumentación' : 'Instrumentación') + '</i></td></tr>';
       h += fila(c, i, fondo, conMotivo ? esc_((r.motivoTipo || '') + (r.motivo ? ': ' + r.motivo : '')) : undefined);
     });
     return h + '</table>';

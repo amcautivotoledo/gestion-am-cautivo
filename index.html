@@ -199,7 +199,7 @@ const PERC=['Lira','Platillos','Caja','Tambor','Bombo'];
 const FUERA=['Banderín','Escoltas','Junta de gobierno']; // fuera de instrumentación: sin partituras ni instrumento
 const sinInst=v=>FUERA.includes(v);
 const GPERC='Percusión';
-const VOCES_DEF=[...VIENTO,...PERC,...FUERA];
+const VOCES_DEF=[...FUERA,...VIENTO,...PERC]; // orden de todas las listas y documentos
 const TODAS='Todas las voces';
 const CARGOS=['Componente','Presidente','Vicepresidente','Secretario/RRSS','Tesorero','Protocolo','Comunicación','Uniformidad','Instrumentos','Dirección Musical'];
 const esJunta=c=>!!c&&c!=='Componente'&&CARGOS.includes(c);
@@ -235,7 +235,7 @@ const TIPO={ensayo:'Ensayo',actuacion:'Actuación'};
 const voces=()=>VOCES_DEF;
 const opt=(v,sel,txt)=>`<option value="${esc(v)}"${v===sel?' selected':''}>${esc(txt||v)}</option>`;
 const og=(l,arr,sel)=>`<optgroup label="${esc(l)}">${arr.map(v=>opt(v,sel)).join('')}</optgroup>`;
-const vozOpts=sel=>og('Viento',VIENTO,sel)+og('Percusión',PERC,sel)+og('Fuera de instrumentación',FUERA,sel);
+const vozOpts=sel=>og('Fuera de instrumentación',FUERA,sel)+og('Viento',VIENTO,sel)+og('Percusión',PERC,sel);
 const partOpts=sel=>opt(TODAS,sel)+og('Viento',VIENTO,sel)+`<optgroup label="Percusión">${opt(GPERC,sel,'Percusión (toda la sección)')}${PERC.map(v=>opt(v,sel)).join('')}</optgroup>`;
 const sinPart=()=>!S.ver&&P().length>0&&P().every(u=>sinInst(S.mi[u]?.voz));
 const evs=()=>Object.entries(S.ev).map(([id,e])=>({id,...e})).sort((a,b)=>evStart(a)-evStart(b));
@@ -247,7 +247,7 @@ const convMio=e=>P().some(u=>conv(e,S.mi[u]?.voz||''));
 const nomCorto=u=>S.mi[u]?.nombre||nombre(u);
 const conv=(e,voz)=>!Array.isArray(e.voces)||!e.voces.length||e.voces.includes(voz);
 const resp=(uid,ev)=>S.resp[uid]?.[ev];
-const vozOrd=v=>{if(v===TODAS)return -2;if(v===GPERC)return VIENTO.length-.5;const i=voces().indexOf(v);return i<0?999:i};
+const vozOrd=v=>{if(v===TODAS)return -2;if(v===GPERC)return VOCES_DEF.indexOf(PERC[0])-.5;const i=voces().indexOf(v);return i<0?999:i};
 const kb=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),Math.min(12000,3200+String(t).length*45))}
 const errMsg=e=>e?.code==='solo_gestores'?'Solo la junta puede hacer esto.':e?.code==='sin_acceso'?'Tu correo no está dado de alta.':e?.code==='token'?'Tu sesión ha caducado. Vuelve a entrar.':e?.msg?String(e.msg).replace(/^Error:\s*/,''):'No se pudo guardar. Comprueba la conexión.';
@@ -499,7 +499,7 @@ V.asistencia=()=>{
 V.ajustes=()=>{
  return `<div class="head"><h2>Ajustes de la agrupación</h2><div class="sp"></div>${S.hoja?`<a class="btn" href="${esc(S.hoja)}" target="_blank" rel="noopener">Abrir la hoja de cálculo</a>`:''}</div><div class="grid2"><div><div class="pan"><form class="f" id="cfgf"><div class="w"><label for="cf-nombre">Nombre de la agrupación</label><input type="text" id="cf-nombre" value="${esc(S.cfg.nombre||'')}" placeholder="Agrupación Musical Cautivo"></div><div class="w"><label for="cf-sub">Subtítulo</label><input type="text" id="cf-sub" value="${esc(S.cfg.subtitulo||'')}" placeholder="Toledo"></div><div class="w acts" style="margin:0"><button class="btn pri">Guardar</button></div></form></div>
  <div class="pan"><h3>Junta de gobierno (gestores)</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Estas cuentas pueden programar, subir partituras, pasar lista y ver todas las fichas. El cargo de junta (en la ficha) solo da visión completa en modo consulta; el acceso de gestor se da aquí.</p>${S.gest.map(g=>`<div class="file"><span class="nm">${esc(S.mi[g.email]?.nombre?nombre(g.email):g.email)}${S.mi[g.email]?.nombre?`<br><span class="mut" style="font-size:13px">${esc(g.email)}</span>`:''}</span><span class="pill ${g.origen==='cargo'?'ces':'pro'}">${esc(g.origen==='propietario'?'Cuenta de la banda':g.origen==='cargo'?(g.cargo||cargoDe(g.email)):'Acceso de gestor')}</span>${g.email===S.uid?'<span class="mut" style="font-size:14px">tú</span>':''}${g.origen==='lista'?`<button class="btn sm ko" data-act="quitar-gest" data-u="${esc(g.email)}">Quitar</button>`:''}</div>`).join('')}<form id="gestf" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input type="email" id="gest-em" required placeholder="correo@gmail.com" aria-label="Correo del nuevo gestor" style="flex:1;min-width:12em"><button class="btn pri">Añadir gestor</button></form></div></div>
- <div class="pan"><h3>Voces y grupos</h3><dl class="kv"><dt>Viento</dt><dd>${VIENTO.map(esc).join(', ')}</dd><dt>Percusión</dt><dd>${PERC.map(esc).join(', ')}</dd><dt>Fuera de instrumentación</dt><dd>${FUERA.map(esc).join(', ')} (calendario y asistencia; sin partituras ni instrumento)</dd></dl><h3 style="margin-top:18px">Dónde se guarda todo</h3><p>Fichas, convocatorias, respuestas y asistencia se guardan en la hoja de cálculo de la agrupación, cada una en su pestaña. Las partituras se guardan en la carpeta «Partituras AM Cautivo» de Google Drive.</p><p class="mut" style="font-size:14px">Para que alguien entre, dale de alta con su correo de Google en Componentes.</p></div></div>`;
+ <div class="pan"><h3>Voces y grupos</h3><dl class="kv"><dt>Fuera de instrumentación</dt><dd>${FUERA.map(esc).join(', ')} (calendario y asistencia; sin partituras ni instrumento)</dd><dt>Viento</dt><dd>${VIENTO.map(esc).join(', ')}</dd><dt>Percusión</dt><dd>${PERC.map(esc).join(', ')}</dd></dl><h3 style="margin-top:18px">Dónde se guarda todo</h3><p>Fichas, convocatorias, respuestas y asistencia se guardan en la hoja de cálculo de la agrupación, cada una en su pestaña. Las partituras se guardan en la carpeta «Partituras AM Cautivo» de Google Drive.</p><p class="mut" style="font-size:14px">Para que alguien entre, dale de alta con su correo de Google en Componentes.</p></div></div>`;
 };
 
 /* ---------- render ---------- */
@@ -553,7 +553,7 @@ function openEvForm(id,fecha){
  <div><label for="ev-h">Hora de inicio</label><input type="time" id="ev-h" value="${esc(e.hora||'')}"></div><div><label for="ev-hf">Hora de fin</label><input type="time" id="ev-hf" value="${esc(e.horaFin||'')}"></div>
  <div class="w"><label for="ev-u">Uniformidad</label><input type="text" id="ev-u" value="${esc(e.uniformidad||'')}" placeholder="Chaqueta de gala, ropa de calle…"></div>
  <div class="w"><label for="ev-n">Notas</label><textarea id="ev-n">${esc(e.notas||'')}</textarea></div>
- <div class="w"><fieldset><legend>Convocatoria</legend><label style="font-weight:500;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ev-all"${vs.length?'':' checked'}> Toda la agrupación</label><div class="checks" id="ev-vs"${vs.length?'':' hidden'}>${[['Viento',VIENTO],['Percusión',PERC],['Fuera de instrumentación',FUERA]].map(([g,a])=>`<div class="g">${g}</div>`+a.map(v=>`<label><input type="checkbox" value="${esc(v)}"${vs.includes(v)?' checked':''}> ${esc(v)}</label>`).join('')).join('')}</div></fieldset></div>
+ <div class="w"><fieldset><legend>Convocatoria</legend><label style="font-weight:500;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ev-all"${vs.length?'':' checked'}> Toda la agrupación</label><div class="checks" id="ev-vs"${vs.length?'':' hidden'}>${[['Fuera de instrumentación',FUERA],['Viento',VIENTO],['Percusión',PERC]].map(([g,a])=>`<div class="g">${g}</div>`+a.map(v=>`<label><input type="checkbox" value="${esc(v)}"${vs.includes(v)?' checked':''}> ${esc(v)}</label>`).join('')).join('')}</div></fieldset></div>
  ${id?'':`<div class="w"><label for="ev-rep">Repetir cada semana hasta (opcional)</label><input type="date" id="ev-rep"></div>`}
  <div class="w acts" style="margin:0"><button class="btn pri">${id?'Guardar cambios':'Crear'}</button></div></form>`);
 }
