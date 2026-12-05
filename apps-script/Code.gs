@@ -1053,7 +1053,7 @@ function invitaciones_(req) {
   let lista = destinatariosInv_(), rebotes = 'ok';
   try { revisarRebotes_(lista); lista = destinatariosInv_(); }
   catch (err) { rebotes = /permis|autoriz|authoriz|gmail/i.test(String(err)) ? 'sin_permiso' : 'error'; }
-  return { lista: lista, cuota: cuotaInv_(), cola: JSON.parse(PropertiesService.getScriptProperties().getProperty('inv_cola') || '[]').length, rebotes: rebotes };
+  return { lista: lista, revision: revisionInv_(), cuota: cuotaInv_(), cola: JSON.parse(PropertiesService.getScriptProperties().getProperty('inv_cola') || '[]').length, rebotes: rebotes };
 }
 
 /* Vista previa del correo tal y como le llegaría a una persona (o a ti mismo), y envío de prueba. */
@@ -1072,4 +1072,23 @@ function autorizarInvitaciones() {
   GmailApp.search('from:mailer-daemon newer_than:1d', 0, 1);
   activadorListados_();
   Logger.log('Permisos correctos. Correos que quedan hoy: ' + MailApp.getRemainingDailyQuota());
+}
+
+/* Filas de Componentes que no corresponden a una invitación propia, con el motivo:
+   así se ve por qué el número de invitaciones no coincide con el de filas. */
+function revisionInv_() {
+  const banda = propietario_(), todas = filas_('Componentes'), out = [], vistos = {};
+  const nombre = function (c) { return ((c.nombre || '') + ' ' + (c.apellidos || '')).trim() || c.email || '(fila sin nombre)'; };
+  todas.forEach(function (c) {
+    const m = String(c.email || '').trim().toLowerCase(), t = String(c.tutor || '').trim().toLowerCase();
+    if (m && m === banda) { out.push({ nombre: nombre(c), email: m, motivo: 'Es la cuenta de la agrupación: no se invita.' }); return; }
+    if (!correoValido_(m)) {
+      if (correoValido_(t)) out.push({ nombre: nombre(c), email: m, motivo: 'Menor sin correo: la invitación le llega a su tutor/a (' + t + ').' });
+      else out.push({ nombre: nombre(c), email: m, motivo: m && m.indexOf('sin-correo') !== 0 ? 'El correo no es válido («' + m + '»): corrígelo en la hoja.' : 'No tiene correo ni tutor con correo: no se le puede invitar.' });
+      return;
+    }
+    if (vistos[m]) out.push({ nombre: nombre(c), email: m, motivo: 'Correo repetido: ya está en otra fila (' + vistos[m] + '). Solo se manda una invitación.' });
+    else vistos[m] = nombre(c);
+  });
+  return out;
 }
