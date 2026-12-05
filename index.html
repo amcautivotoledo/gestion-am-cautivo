@@ -640,7 +640,7 @@ function fSvg(f,edit,evId){
  else s+=`<text x="${W/2}" y="40" text-anchor="middle" class="fl">▲ Sentido de la marcha ▲</text><line x1="${W/2-140}" y1="56" x2="${W/2+140}" y2="56" stroke="#374151"/>${cab?`<text x="40" y="${y0-12}" class="fl">Banda</text><line x1="20" y1="${y0-40}" x2="${W-20}" y2="${y0-40}" stroke="#4b5563"/>`:''}`;
  for(const st of sitios){
   const u=f.asig[st.id];
-  if(!u){s+=`<g data-seat="${st.id}" class="${edit?'seat':''}${sel&&sel.seat===st.id?' sel':''}"><circle cx="${st.x}" cy="${st.y-4}" r="${edit?17*k:11*k}" fill="${edit?'rgba(156,163,175,.14)':'rgba(156,163,175,.10)'}" stroke="#9CA3AF" stroke-opacity="${edit?.9:.6}" stroke-width="${1.6*k}" stroke-dasharray="${4*k} ${3*k}"/></g>`;continue}
+  if(!u){s+=`<g data-seat="${st.id}" class="${edit?'seat':''}${sel&&sel.seat===st.id?' sel':''}"><circle cx="${st.x}" cy="${st.y-4}" r="${edit?17*k:5*k}" fill="${edit?'transparent':'#E5E7EB'}" stroke="${edit?'#F3F4F6':'none'}" stroke-opacity=".9" stroke-width="${1.5*k}" stroke-dasharray="${4*k} ${3*k}"/></g>`;continue}
   const i=fInfo(u,f),r=evId?resp(u,evId):null;const no=r?.e==='no',pe=evId&&!r;
   const mio=P().includes(u),selc=sel&&sel.email===u;
   s+=`<g data-seat="${st.id}" class="${edit?'seat':''}">${selc||mio?`<circle cx="${st.x}" cy="${st.y-4}" r="${25*k}" fill="none" stroke="${selc?'#F3F4F6':'#F3F4F6'}" stroke-width="${selc?3:2}"${mio&&!selc?' stroke-dasharray="3 3"':''}/>`:''}${icono(st.x,st.y,colVoz(i.v),no?.35:pe?.6:1)}${no?`<path d="M${st.x-13} ${st.y-17}l26 26M${st.x+13} ${st.y-17}l-26 26" stroke="#ef4444" stroke-width="4" stroke-linecap="round"/>`:''}<text x="${st.x}" y="${st.y+29*k}" text-anchor="middle" class="fn" style="font-size:${14*k}px">${esc(i.n.split(' ')[0])}${pe?'?':''}</text></g>`;
