@@ -254,8 +254,11 @@ const errMsg=e=>e?.code==='solo_gestores'?'Solo la junta puede hacer esto.':e?.c
 async function api(action,data={}){
  if(!token)throw {code:'token'};
  let j;
- try{const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token,action,...data})});j=await r.json()}
+ let txt='';
+ try{const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token,action,...data})});txt=await r.text()}
  catch(e){throw {code:'red'}}
+ try{j=JSON.parse(txt)}
+ catch(e){const t=txt.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');throw {code:'html',msg:/autoriz|authoriz|permis/i.test(t)?'El servidor necesita autorización de Google para esta acción. En Apps Script ejecuta «probarCorreo», acepta los permisos y vuelve a probar.':'El servidor respondió con un error: '+t.slice(0,160)}}
  if(!j.ok){if(j.error==='token')relogin();throw {code:j.error,msg:j.detalle}}
  return j.data;
 }
