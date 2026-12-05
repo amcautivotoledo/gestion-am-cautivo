@@ -591,10 +591,15 @@ function explicarErrorCorreo_(err) {
    de prueba con un PDF a la cuenta de la banda. El resultado sale en el registro. */
 function probarCorreo() {
   activadorListados_();
-  const html = '<html><body style="font-family:Arial"><h1 style="font-size:18px">Prueba de listado · AM Cautivo</h1><table width="100%" style="border-collapse:collapse"><tr bgcolor="#e3f4e8"><td style="padding:6px">Asiste (verde)</td></tr><tr bgcolor="#f9dedc"><td style="padding:6px">No asiste (rojo)</td></tr></table></body></html>';
-  const pdf = Utilities.newBlob(html, 'text/html', 'prueba.html').getAs('application/pdf').setName('Prueba listado.pdf');
+  const ej = { titulo: 'Ensayo de prueba', fecha: Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'), hora: '21:00', horaFin: '23:00', lugar: 'Local de ensayo' };
+  const nom = function (c) { return c.n; };
+  const pdf = pdfListado_(ej,
+    [{ email: 'a', n: 'Componente que asiste', voz: 'Trompeta 1º' }, { email: 'd', n: 'Escolta que asiste', voz: 'Escoltas' }],
+    [{ email: 'b', n: 'Componente que no asiste', voz: 'Caja' }],
+    [{ email: 'c', n: 'Componente sin respuesta', voz: 'Tuba' }],
+    { b: { motivoTipo: 'Trabajo', motivo: 'Turno de tarde' } }, nom, 'Prueba listado.pdf');
   const dest = destinatariosDireccion_();
-  MailApp.sendEmail({ to: propietario_(), subject: 'Prueba de envío · AM Cautivo', htmlBody: '<p>Si recibes este correo con un PDF adjunto, el envío de listados funciona.</p><p>Los listados de los ensayos se enviarán a: <b>' + dest.join(', ') + '</b>.</p>', attachments: [pdf], name: 'AM Cautivo' });
+  MailApp.sendEmail({ to: propietario_(), subject: 'Prueba de envío · AM Cautivo', htmlBody: '<p>Si recibes este correo con un PDF adjunto con las filas sombreadas en verde, rojo y gris, el envío de listados funciona.</p><p>Los listados de los ensayos se enviarán a: <b>' + dest.join(', ') + '</b>.</p>', attachments: [pdf], name: 'AM Cautivo' });
   const act = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; }).length;
   Logger.log('Correo de prueba enviado a ' + propietario_() + '. Listados para: ' + dest.join(', ') + '. Activadores de listado: ' + act + '. Correos que quedan hoy: ' + MailApp.getRemainingDailyQuota());
 }
@@ -623,9 +628,8 @@ function enviarListado_(e) {
   const si = conv.filter(function (c) { return resp[c.email] && resp[c.email].respuesta === 'Asistirá'; }).sort(ord);
   const no = conv.filter(function (c) { return resp[c.email] && resp[c.email].respuesta === 'No asistirá'; }).sort(ord);
   const pe = conv.filter(function (c) { return !resp[c.email]; }).sort(ord);
-  const html = htmlListado_(e, si, no, pe, resp, nombre);
   const titulo = (e.titulo || 'Ensayo') + ' · ' + e.fecha + (e.hora ? ' ' + e.hora : '');
-  const pdf = Utilities.newBlob(html, 'text/html', 'listado.html').getAs('application/pdf').setName('Listado ' + titulo.replace(/[\\/:*?"<>|]/g, '-') + '.pdf');
+  const pdf = pdfListado_(e, si, no, pe, resp, nombre, 'Listado ' + titulo.replace(/[\\/:*?"<>|]/g, '-') + '.pdf');
   const dest = destinatariosDireccion_();
   MailApp.sendEmail({
     to: dest.join(','),
@@ -637,30 +641,69 @@ function enviarListado_(e) {
   return { enviadoA: dest, asisten: si.length, noAsisten: no.length, sinRespuesta: pe.length };
 }
 
-function htmlListado_(e, si, no, pe, resp, nombre) {
-  const fila = function (c, i, fondo, extra) {
-    return '<tr bgcolor="' + fondo + '" style="background:' + fondo + '"><td style="width:28px;text-align:right">' + (i + 1) + '</td><td>' + esc_(nombre(c)) + '</td><td>' + esc_(c.voz || '—') + '</td>' + (extra === undefined ? '' : '<td>' + extra + '</td>') + '</tr>';
-  };
-  const bloque = function (titulo, color, lista, fondo, conMotivo) {
-    let h = '<table width="100%" style="width:100%;border-collapse:collapse;margin-top:18px"><tr><td bgcolor="' + color + '" style="background:' + color + ';color:#ffffff;padding:6px 10px;font-size:14px;font-weight:bold">' + titulo + ' (' + lista.length + ')</td></tr></table>';
-    if (!lista.length) return h + '<p style="color:#777;font-size:12px;margin:6px 10px">Nadie.</p>';
-    h += '<table width="100%" style="width:100%;border-collapse:collapse;font-size:12px"><tr bgcolor="#eeeeee" style="background:#eeeeee;font-weight:bold"><td width="30">Nº</td><td width="' + (conMotivo ? '35%' : '55%') + '">Nombre y apellidos</td><td>Voz</td>' + (conMotivo ? '<td>Motivo</td>' : '') + '</tr>';
-    lista.forEach(function (c, i) {
-      const r = resp[c.email] || {};
-      if (i === 0 || sinInst_(c.voz) !== sinInst_(lista[i - 1].voz)) h += '<tr><td colspan="' + (conMotivo ? 4 : 3) + '" style="font-size:11px;color:#555;padding-top:10px"><i>' + (sinInst_(c.voz) ? 'Fuera de instrumentación' : 'Instrumentación') + '</i></td></tr>';
-      h += fila(c, i, fondo, conMotivo ? esc_((r.motivoTipo || '') + (r.motivo ? ': ' + r.motivo : '')) : undefined);
-    });
-    return h + '</table>';
-  };
-  return '<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;color:#111}td{padding:5px 8px;border-bottom:1px solid #ddd}</style></head><body>' +
-    '<h1 style="font-size:20px;margin:0">Agrupación Musical Cautivo · Toledo</h1>' +
-    '<p style="margin:4px 0 0;font-size:14px"><b>' + esc_(e.titulo || 'Ensayo') + '</b> · ' + esc_(fechaLarga_(e)) + (e.hora ? ' · ' + esc_(e.hora) + (e.horaFin ? '–' + esc_(e.horaFin) : '') : '') + (e.lugar ? ' · ' + esc_(e.lugar) : '') + '</p>' +
-    '<p style="margin:6px 0 0;font-size:13px">Asisten: <b>' + si.length + '</b> · No asisten: <b>' + no.length + '</b> · Sin respuesta: <b>' + pe.length + '</b></p>' +
-    bloque('ASISTEN', '#2f7d4a', si, '#e3f4e8', false) +
-    bloque('NO ASISTEN', '#b3261e', no, '#f9dedc', true) +
-    bloque('SIN RESPUESTA', '#6b7280', pe, '#f1f1f1', false) +
-    '<p style="color:#888;font-size:10px;margin-top:18px">Generado el ' + ahora_() + '. Orden por voces: ' + VOCES.join(', ') + '.</p>' +
-    '</body></html>';
+/* Genera el PDF del listado a partir de un documento de Google temporal
+   (los colores de fondo de las tablas sí se conservan) y lo borra después. */
+function pdfListado_(e, si, no, pe, resp, nombre, nombreArchivo) {
+  const doc = DocumentApp.create('Listado temporal AM Cautivo');
+  const id = doc.getId();
+  try {
+    const body = doc.getBody();
+    body.setMarginTop(36).setMarginBottom(36).setMarginLeft(40).setMarginRight(40);
+    const parrafo = function (txt, tam, negrita, color) {
+      const p = body.appendParagraph(txt);
+      p.editAsText().setFontFamily('Arial').setFontSize(tam).setBold(!!negrita).setForegroundColor(color || '#111111');
+      p.setSpacingAfter(2);
+      return p;
+    };
+    body.getChild(0).asParagraph().setText('Agrupación Musical Cautivo · Toledo');
+    body.getChild(0).asParagraph().editAsText().setFontFamily('Arial').setFontSize(16).setBold(true).setForegroundColor('#111111');
+    parrafo((e.titulo || 'Ensayo') + ' · ' + fechaLarga_(e) + (e.hora ? ' · ' + e.hora + (e.horaFin ? '–' + e.horaFin : '') : '') + (e.lugar ? ' · ' + e.lugar : ''), 11, true);
+    parrafo('Asisten: ' + si.length + '   ·   No asisten: ' + no.length + '   ·   Sin respuesta: ' + pe.length, 10, false, '#444444');
+    const bloque = function (titulo, colorTitulo, colorFila, lista, conMotivo) {
+      body.appendParagraph('').setSpacingAfter(0);
+      const cab = body.appendTable([[titulo + ' (' + lista.length + ')']]);
+      cab.setBorderWidth(0);
+      const c0 = cab.getCell(0, 0);
+      c0.setBackgroundColor(colorTitulo).setPaddingTop(4).setPaddingBottom(4).setPaddingLeft(8);
+      c0.editAsText().setFontFamily('Arial').setFontSize(11).setBold(true).setForegroundColor('#ffffff');
+      if (!lista.length) { parrafo('Nadie.', 9, false, '#777777'); return; }
+      const filas = [conMotivo ? ['Nº', 'Nombre y apellidos', 'Voz', 'Motivo'] : ['Nº', 'Nombre y apellidos', 'Voz']];
+      const colores = ['#eeeeee'];
+      lista.forEach(function (c, i) {
+        if (i === 0 || sinInst_(c.voz) !== sinInst_(lista[i - 1].voz)) {
+          filas.push(conMotivo ? [' ', sinInst_(c.voz) ? 'Fuera de instrumentación' : 'Instrumentación', ' ', ' '] : [' ', sinInst_(c.voz) ? 'Fuera de instrumentación' : 'Instrumentación', ' ']);
+          colores.push('#ffffff');
+        }
+        const r = resp[c.email] || {};
+        const f = [String(i + 1), nombre(c), c.voz || '—'];
+        if (conMotivo) f.push((r.motivoTipo || '') + (r.motivo ? ': ' + r.motivo : '') || ' ');
+        filas.push(f); colores.push(colorFila);
+      });
+      const t = body.appendTable(filas);
+      t.setBorderColor('#d0d3d8').setBorderWidth(0.5);
+      t.setColumnWidth(0, 28);
+      t.setColumnWidth(1, conMotivo ? 170 : 260);
+      t.setColumnWidth(2, conMotivo ? 110 : 190);
+      for (let i = 0; i < t.getNumRows(); i++) {
+        const row = t.getRow(i);
+        for (let j = 0; j < row.getNumCells(); j++) {
+          const cell = row.getCell(j);
+          cell.setBackgroundColor(colores[i]).setPaddingTop(2).setPaddingBottom(2).setPaddingLeft(5).setPaddingRight(5);
+          const tx = cell.editAsText();
+          tx.setFontFamily('Arial').setFontSize(9.5).setBold(i === 0).setForegroundColor('#111111');
+          if (colores[i] === '#ffffff' && i > 0) tx.setItalic(true).setFontSize(8.5).setForegroundColor('#555555');
+        }
+      }
+    };
+    bloque('ASISTEN', '#2f7d4a', '#e3f4e8', si, false);
+    bloque('NO ASISTEN', '#b3261e', '#f9dedc', no, true);
+    bloque('SIN RESPUESTA', '#6b7280', '#eeeeee', pe, false);
+    parrafo('Generado el ' + ahora_() + '.', 8, false, '#888888');
+    doc.saveAndClose();
+    return DriveApp.getFileById(id).getAs('application/pdf').setName(nombreArchivo);
+  } finally {
+    try { DriveApp.getFileById(id).setTrashed(true); } catch (err) {}
+  }
 }
 
 function activadorListados_() {
