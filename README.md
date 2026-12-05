@@ -59,6 +59,10 @@ Haz todos los pasos con la sesión iniciada en **amcautivo.toledo@gmail.com**.
 3. En **Componentes → Dar de alta**, pega los correos de Google de los músicos, uno por línea.
 4. Envía el enlace a la banda. Cada uno entra con su cuenta de Google y rellena su ficha.
 
+## Formación
+- Pestaña «Formación», visible para todos y editable solo por gestores. Hay dos formaciones base, de concierto (en arcos, con el director abajo en el centro) y de calle (en filas y columnas), y cada actuación puede tener la suya, creada a partir de una base.
+- Se guardan en la pestaña «Formaciones» de la hoja (id, tipo, evento, config, asig).
+
 ## Menores y tutores
 - En la columna «tutor» de Componentes (o en la ficha, desde la app) se pone el correo de Google del padre, madre o tutor de un menor. Un niño tiene un tutor; un tutor puede tener varios niños.
 - El tutor entra con su cuenta y responde por cada niño por separado; si además es componente, responde también por sí mismo. Cada uno cuenta en su propia voz.

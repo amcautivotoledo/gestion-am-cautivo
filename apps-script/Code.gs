@@ -21,7 +21,8 @@ const HOJAS = {
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida'],
-  Config: ['clave', 'valor']
+  Config: ['clave', 'valor'],
+  Formaciones: ['id', 'tipo', 'evento', 'config', 'asig', 'actualizado']
 };
 
 const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib', 'Trompa en Fa'];
@@ -136,6 +137,8 @@ const ACCIONES = {
   baja: { escribe: true, gestor: true, run: baja_ },
   reabrirFicha: { escribe: true, gestor: true, run: reabrirFicha_ },
   guardarTutor: { escribe: true, run: guardarTutor_ },
+  guardarFormacion: { escribe: true, gestor: true, run: guardarFormacion_ },
+  borrarFormacion: { escribe: true, gestor: true, run: borrarFormacion_ },
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
   gestores: { escribe: true, gestor: true, run: gestores_ }
 };
@@ -214,6 +217,7 @@ function cargar_(req, yo) {
     respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo, tr: r.transporte === 'Bus de la banda' ? 'bus' : r.transporte === 'Medios propios' ? 'propio' : '', ac: r.acompanante }; }),
     asistencia: asis.map(function (a) { return { eventoId: a.eventoId, email: a.email, v: { Presente: 'p', Falta: 'f', Justificada: 'j' }[a.estado] }; }),
     partituras: partituras,
+    formaciones: formacionesPara_(comps),
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : ''
   };
 }
@@ -828,4 +832,44 @@ function limpiezaDiaria_() {
       if (k.indexOf('listado_') === 0 && todas[k] !== 'error' && Date.parse(todas[k]) < ahora - 120 * 864e5) props.deleteProperty(k);
     } catch (e) {}
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* Formaciones (concierto en arcos y calle en filas)                    */
+/* ------------------------------------------------------------------ */
+/* Todas las formaciones, con el nombre y la voz de cada persona colocada
+   (así cualquier componente puede ver la formación completa). */
+function formacionesPara_(comps) {
+  const porEmail = {};
+  comps.forEach(function (c) { porEmail[c.email] = c; });
+  let lista = [];
+  try { lista = filas_('Formaciones'); } catch (e) { return []; }
+  return lista.map(function (f) {
+    let config = {}, asig = {};
+    try { config = JSON.parse(f.config || '{}'); } catch (e) {}
+    try { asig = JSON.parse(f.asig || '{}'); } catch (e) {}
+    const nombres = {};
+    Object.keys(asig).forEach(function (sitio) {
+      const c = porEmail[asig[sitio]];
+      if (c) nombres[c.email] = { n: c.nombre || '', a: c.apellidos || '', v: c.voz || '' };
+      else delete asig[sitio];
+    });
+    return { id: f.id, tipo: f.tipo, evento: f.evento, config: config, asig: asig, nombres: nombres, actualizado: f.actualizado };
+  });
+}
+
+function guardarFormacion_(req) {
+  const f = req.formacion || {};
+  if (!/^(base_concierto|base_calle|ev_[\w-]+)$/.test(String(f.id || ''))) throw new Error('Formación no válida');
+  if (['concierto', 'calle'].indexOf(f.tipo) < 0) throw new Error('Tipo de formación no válido');
+  const config = JSON.stringify(f.config || {}), asig = JSON.stringify(f.asig || {});
+  if (config.length + asig.length > 45000) throw new Error('La formación es demasiado grande');
+  upsert_('Formaciones', ['id'], { id: f.id, tipo: f.tipo, evento: txt_(f.evento), config: config, asig: asig, actualizado: ahora_() });
+  return true;
+}
+
+function borrarFormacion_(req) {
+  if (!/^ev_[\w-]+$/.test(String(req.id || ''))) throw new Error('Solo se pueden borrar formaciones de actuaciones');
+  borrar_('Formaciones', function (r) { return r.id === req.id; });
+  return true;
 }
