@@ -154,6 +154,7 @@ const ACCIONES = {
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
   archivo: { run: archivo_ },
   abrirSaldo: { escribe: true, gestor: true, run: abrirSaldo_ },
+  guiaRecuperacion: { gestor: true, run: function () { return { html: guiaHtml_() }; } },
   copiaMensualAhora: { gestor: true, run: function () { copiaMensual_(); return estadoCopias_(); } },
   copiaAhora: { escribe: true, gestor: true, run: function () { copiaSeguridad_(); return estadoCopias_(); } },
   comprobarAhora: { gestor: true, run: function () { comprobacion_(true); return estadoCopias_(); } },
@@ -1479,15 +1480,20 @@ function copiaMensual_() {
     if (r.getResponseCode() !== 200) throw new Error('Google no dejó exportar la hoja (código ' + r.getResponseCode() + ')');
     const mes = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM');
     const xlsx = r.getBlob().setName('Copia AM Cautivo ' + mes + '.xlsx');
+    const adjuntos = [xlsx, guiaPdf_()];
+    try {   // código completo de la app (web + servidor) desde GitHub
+      const z = UrlFetchApp.fetch('https://github.com/amcautivotoledo/gestion-am-cautivo/archive/refs/heads/main.zip', { muteHttpExceptions: true, followRedirects: true });
+      if (z.getResponseCode() === 200) adjuntos.push(z.getBlob().setName('Codigo app AM Cautivo ' + mes + '.zip'));
+    } catch (e) {}
     let nArch = 0;
     [carpeta_(), carpetaJunta_()].forEach(function (f) { const it = f.getFiles(); while (it.hasNext()) { it.next(); nArch++; } });
     MailApp.sendEmail({
       to: COPIA_MENSUAL_A,
       subject: 'Copia de seguridad mensual · AM Cautivo · ' + mes,
-      htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5"><p>Se adjunta la copia de seguridad mensual de la app de la <b>Agrupación Musical Cautivo</b> (' + esc_(fechaHoy_()) + '): todas las pestañas de la hoja de cálculo en Excel (componentes, calendario, respuestas, asistencia, formaciones, marchas y registros de la junta).</p>' +
+      htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5"><p>Se adjunta la copia de seguridad mensual de la app de la <b>Agrupación Musical Cautivo</b> (' + esc_(fechaHoy_()) + '): todas las pestañas de la hoja de cálculo en Excel (componentes, calendario, respuestas, asistencia, formaciones, marchas y registros de la junta), la <b>guía de recuperación</b> en PDF, con los pasos para recuperarlo todo desde el principio, y el <b>código completo de la app</b> (archivo .zip).</p>' +
         '<p>Las partituras, guiones y documentos (' + nArch + ' archivos) no caben en un correo: están en Google Drive de la cuenta de la agrupación, en «' + CARPETA_PARTITURAS + '», «' + CARPETA_JUNTA + '» y en la carpeta de copias «' + CARPETA_COPIAS + '».</p>' +
         '<p><b>Guarda este archivo en un sitio seguro:</b> contiene datos personales de los componentes.</p><p style="color:#888">Agrupación Musical Cautivo - Toledo<br>#SuenaLaImperial</p></div>',
-      attachments: [xlsx], name: 'AM Cautivo'
+      attachments: adjuntos, name: 'AM Cautivo'
     });
     reg.ok = true; reg.bytes = xlsx.getBytes().length;
   } catch (err) {
@@ -1499,3 +1505,63 @@ function copiaMensual_() {
 }
 function fechaHoy_() { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'dd/MM/yyyy'); }
 function copiaMensualAhora() { Logger.log(JSON.stringify(copiaMensual_())); }
+
+/* Guía de recuperación (PDF) que acompaña a la copia mensual. */
+function guiaPdf_() {
+  return Utilities.newBlob(guiaHtml_(), 'text/html', 'guia.html').getAs('application/pdf').setName('Guia de recuperacion AM Cautivo.pdf');
+}
+
+function guiaHtml_() {
+  let urlServ = '', urlHoja = '';
+  try { urlServ = ScriptApp.getService().getUrl() || ''; } catch (e) {}
+  try { urlHoja = SpreadsheetApp.getActive().getUrl(); } catch (e) {}
+  const H = function (t) { return '<h2>' + t + '</h2>'; }, h = function (t) { return '<h3>' + t + '</h3>'; };
+  const ol = function (a) { return '<ol>' + a.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ol>'; };
+  const ul = function (a) { return '<ul>' + a.map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul>'; };
+  const ok = function (t) { return '<p class="nota">' + t + '</p>'; };
+  return '<html><head><meta charset="utf-8"><style>body{font-family:Arial,Helvetica,sans-serif;font-size:11pt;line-height:1.45;color:#1f2329}h1{font-size:20pt;margin:0}h2{font-size:15pt;margin:26px 0 8px;border-bottom:2px solid #0D0E10;padding-bottom:4px}h3{font-size:12pt;margin:16px 0 6px}li{margin:0 0 5px}.nota{background:#f1f2f4;border-left:4px solid #272A30;padding:8px 12px}.datos{table-layout:fixed;width:100%}.datos td{padding:3px 10px 3px 0;vertical-align:top;overflow-wrap:anywhere}.datos td:first-child{width:22%;word-break:normal}code{font-family:Courier New,monospace;font-size:10pt;background:#f1f2f4;padding:0 3px}</style></head><body>' +
+  '<h1>Guía de recuperación</h1><p><b>App de gestión de la Agrupación Musical Cautivo - Toledo</b><br>Generada el ' + fechaHoy_() + '</p>' +
+  ok('Esta guía explica cómo recuperar la app y sus datos si algo se borra o se estropea, desde el caso más sencillo (una pestaña borrada) hasta empezar de cero con otra cuenta de Google. Léela entera antes de tocar nada y sigue los pasos en orden.') +
+  H('1. Qué es cada pieza') +
+  '<table class="datos">' +
+  '<tr><td><b>Web de la app</b></td><td>https://amcautivotoledo.github.io/gestion-am-cautivo/ (GitHub Pages)</td></tr>' +
+  '<tr><td><b>Código</b></td><td>GitHub, cuenta <b>amcautivotoledo</b>, repositorio <b>gestion-am-cautivo</b>. También va adjunto en el .zip de este correo.</td></tr>' +
+  '<tr><td><b>Datos</b></td><td>Hoja de cálculo «Gestión AM Cautivo» de la cuenta ' + esc_(propietario_()) + (urlHoja ? '<br>' + esc_(urlHoja) : '') + '</td></tr>' +
+  '<tr><td><b>Servidor</b></td><td>Apps Script de esa hoja (Extensiones → Apps Script). Dirección actual:<br>' + esc_(urlServ || '(ver config.js en GitHub)') + '</td></tr>' +
+  '<tr><td><b>Archivos</b></td><td>Google Drive: «' + CARPETA_PARTITURAS + '» (partituras y guiones) y «' + CARPETA_JUNTA + '» (documentos de la junta)</td></tr>' +
+  '<tr><td><b>Copias</b></td><td>Drive: «' + CARPETA_COPIAS + '» (diaria a las 02:50) y este correo mensual (Excel + guía + código)</td></tr>' +
+  '<tr><td><b>Inicio de sesión</b></td><td>Proyecto de Google Cloud «AM Cautivo», ID de cliente: ' + esc_(CLIENT_ID) + '</td></tr></table>' +
+  H('2. Antes de empezar: ¿qué ha pasado?') +
+  ul(['<b>Se ha borrado o estropeado una pestaña o unos datos</b> → apartado 3.', '<b>Se ha borrado una partitura o un documento</b> → apartado 4.', '<b>Se ha borrado la hoja de cálculo entera</b>, pero la cuenta de la agrupación sigue funcionando → apartado 5.', '<b>Se ha perdido la cuenta de Google de la agrupación</b> (no se puede entrar) → apartado 6.', '<b>La web no carga</b> (GitHub) → apartado 7.']) +
+  ok('Al terminar cualquier recuperación, haz siempre la comprobación del apartado 8.') +
+  H('3. Recuperar una pestaña o datos borrados') +
+  ol(['Entra en Google Drive con la cuenta de la agrupación y abre la carpeta «' + CARPETA_COPIAS + '» → «Hoja de cálculo».', 'Abre la copia del día anterior al problema (se guardan los últimos 30 días y la del día 1 de cada mes durante un año). Si es más antigua, usa el Excel de un correo mensual.', 'En la copia, haz clic derecho en la pestaña que quieres recuperar → <b>Copiar en → Hoja de cálculo existente</b> → elige «Gestión AM Cautivo».', 'En la hoja original, borra la pestaña estropeada (clic derecho → Eliminar) y cambia el nombre de la copia nueva quitándole «Copia de». <b>El nombre tiene que quedar exactamente igual</b> (por ejemplo «Componentes»).', 'Si solo faltan unas filas, es más fácil copiar esas filas de la copia y pegarlas al final de la pestaña original.', 'No cambies nunca los títulos de la fila 1 de ninguna pestaña: la app busca las columnas por ese nombre.']) +
+  H('4. Recuperar una partitura o un documento') +
+  ol(['Mira primero la <b>papelera de Google Drive</b>: lo borrado se puede restaurar durante 30 días (clic derecho → Restaurar). Si se restaura, vuelve a funcionar en la app sin hacer nada más.', 'Si no está, abre «' + CARPETA_COPIAS + '» → «Archivos». Ahí hay una copia de cada archivo con su nombre original.', 'Súbelo de nuevo desde la app (Partituras, o el apartado de la Junta correspondiente).']) +
+  H('5. Se ha borrado la hoja de cálculo entera (la cuenta sigue bien)') +
+  ol(['Busca la hoja en la <b>papelera de Drive</b>. Si está, restáurala y ya está: todo vuelve a funcionar igual.', 'Si no está: abre la copia de seguridad más reciente («' + CARPETA_COPIAS + '» → «Hoja de cálculo»), ve a <b>Archivo → Hacer una copia</b>, ponle el nombre «Gestión AM Cautivo» y guárdala en Mi unidad.', 'Esa copia ya trae el servidor (Apps Script) dentro. Ábrela y ve a <b>Extensiones → Apps Script</b>. Comprueba que está el código (archivo Code.gs). Si estuviera vacío, pega el código del apartado 6, paso 3.', 'Sigue el apartado 6 desde el <b>paso 4</b> (permisos, implementar y poner la nueva dirección en config.js).']) +
+  H('6. Empezar de cero (cuenta perdida o todo borrado)') +
+  h('6.1 Cuenta de Google') +
+  ol(['Si se puede recuperar la cuenta de la agrupación, recupérala primero en https://accounts.google.com/signin/recovery: es mucho más fácil (todo sigue igual).', 'Si no, crea una cuenta de Gmail nueva para la agrupación. En los pasos siguientes, «la cuenta» es esa cuenta nueva.']) +
+  h('6.2 Datos y servidor') +
+  ol(['En Google Drive de la cuenta, sube el Excel del último correo mensual («Copia AM Cautivo AAAA-MM.xlsx»). Ábrelo y ve a <b>Archivo → Guardar como Hojas de cálculo de Google</b>. Llama al resultado «Gestión AM Cautivo».',
+      'Comprueba que están las pestañas Componentes, Gestores, Eventos, Respuestas, Asistencia, Partituras, Config, Formaciones, Marchas y Registros, con los mismos nombres.',
+      'Ve a <b>Extensiones → Apps Script</b>. Borra lo que haya, copia el contenido del archivo <code>apps-script/Code.gs</code> (está en GitHub y en el .zip adjunto) y pégalo. Pulsa Guardar y llama al proyecto «Servidor AM Cautivo».',
+      'En el desplegable de funciones elige <b>configurar</b> y pulsa Ejecutar. Acepta todos los permisos (si sale «Google no ha verificado esta aplicación»: Configuración avanzada → Ir a Servidor AM Cautivo). Esto prepara las pestañas, crea las carpetas y el activador automático.',
+      'Ejecuta también, una a una, <b>probarCorreo</b>, <b>autorizarInvitaciones</b> y <b>copiaSeguridadAhora</b>, aceptando los permisos que pidan.',
+      'Ve a <b>Implementar → Nueva implementación</b> → tipo «Aplicación web». Ejecutar como: <b>Yo</b>. Quién tiene acceso: <b>Cualquier usuario</b>. Pulsa Implementar y copia la dirección que termina en <code>/exec</code>.',
+      '<b>Importante:</b> a partir de aquí, para futuras actualizaciones usa siempre Implementar → Gestionar implementaciones → lápiz → Nueva versión. Una «Nueva implementación» cambia la dirección.']) +
+  h('6.3 Inicio de sesión con Google (solo si la cuenta es nueva)') +
+  ol(['Entra en https://console.cloud.google.com con la cuenta y crea un proyecto llamado «AM Cautivo».', 'APIs y servicios → Pantalla de consentimiento de OAuth: tipo Externo, nombre «AM Cautivo», correo de la cuenta, y en enlaces pon https://amcautivotoledo.github.io/gestion-am-cautivo/privacidad.html y …/terminos.html. Publica la aplicación (En producción).', 'APIs y servicios → Credenciales → Crear credenciales → ID de cliente de OAuth → Aplicación web. En «Orígenes de JavaScript autorizados» añade <code>https://amcautivotoledo.github.io</code>. Copia el ID de cliente (termina en .apps.googleusercontent.com).', 'En Apps Script, en la línea <code>const CLIENT_ID = …</code> del principio de Code.gs, pon el ID nuevo. Guarda y publica una nueva versión (Gestionar implementaciones → lápiz → Nueva versión).']) +
+  h('6.4 Conectar la web') +
+  ol(['Entra en https://github.com con la cuenta amcautivotoledo y abre el repositorio gestion-am-cautivo.', 'Abre el archivo <code>config.js</code> y pulsa el lápiz (editar). Cambia <code>API_URL</code> por la dirección /exec del paso 6.2. Si la cuenta es nueva, cambia también <code>CLIENT_ID</code> por el del paso 6.3.', 'Pulsa «Commit changes». En 1–2 minutos la web usa el servidor nuevo.']) +
+  h('6.5 Archivos y últimos detalles') +
+  ul(['<b>Partituras y documentos:</b> si se perdió la cuenta, solo se pueden recuperar si alguien había descargado la carpeta «' + CARPETA_COPIAS + '». En ese caso súbelos de nuevo desde la app. En la pestaña Partituras de la hoja hay que borrar las filas de los archivos que ya no existen.', '<b>Formulario de solicitudes:</b> vuelve a vincularlo (en el formulario, Respuestas → Vincular con Hojas de cálculo → hoja existente «Gestión AM Cautivo»).', '<b>Gestores:</b> en la pestaña Gestores de la hoja están los gestores. La cuenta nueva es automáticamente gestora.', '<b>Usuarios:</b> todos tendrán que volver a entrar (con Google o con el código). No pierden nada: sus fichas y respuestas están en la hoja.', '<b>Copia mensual:</b> el correo de destino está en Code.gs, en <code>COPIA_MENSUAL_A</code>.']) +
+  H('7. La web no carga (problema con GitHub)') +
+  ol(['Comprueba en https://www.githubstatus.com si GitHub tiene problemas; si es así, espera.', 'Si se ha borrado el repositorio: crea en la cuenta amcautivotoledo un repositorio público llamado gestion-am-cautivo y sube todos los archivos del .zip adjunto (descomprimido), manteniendo las carpetas.', 'En el repositorio: Settings → Pages → Source: «Deploy from a branch», rama <b>main</b>, carpeta <b>/ (root)</b> → Save. En unos minutos vuelve a estar en la misma dirección.', 'Si cambiara la dirección de la web, hay que añadirla también en Google Cloud (Orígenes de JavaScript autorizados, apartado 6.3) y en <code>URL_APP</code> de Code.gs.']) +
+  H('8. Comprobación final') +
+  ol(['Abre la web y entra con la cuenta de la agrupación.', 'Ve a <b>Ajustes → Copias de seguridad</b> y pulsa <b>Comprobar ahora</b>. Debe decir «Todo correcto». Si sale algún error, la propia app explica cómo solucionarlo.', 'Pide a un componente que entre con su correo y compruebe que ve su ficha, el calendario y sus partituras.', 'Pulsa <b>Hacer copia ahora</b> para que haya una copia del estado recuperado.']) +
+  ok('Si algo no sale como dice esta guía, no borres nada: guarda lo que tengas y pide ayuda. Con la hoja de cálculo (o su Excel) y el código no se pierde nada importante.') +
+  '<p style="color:#888;margin-top:30px">Agrupación Musical Cautivo - Toledo · #SuenaLaImperial</p></body></html>';
+}
+function guiaRecuperacion() { DriveApp.createFile(guiaPdf_()); Logger.log('Guía creada en Mi unidad'); }
