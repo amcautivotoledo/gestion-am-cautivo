@@ -196,9 +196,10 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const VIENTO=['Trompeta 1º','Trompeta 2º','Trompeta 3º','Corneta','Trombón','Trombón de pistones','Bombardino','Bombardino en Sib','Tuba','Tuba en Sib','Trompa en Fa'];
 const PERC=['Lira','Platillos','Caja','Tambor','Bombo'];
-const SINPART='Banderín – escoltas';
+const FUERA=['Banderín','Escoltas','Junta de gobierno']; // fuera de instrumentación: sin partituras ni instrumento
+const sinInst=v=>FUERA.includes(v);
 const GPERC='Percusión';
-const VOCES_DEF=[...VIENTO,...PERC,SINPART];
+const VOCES_DEF=[...VIENTO,...PERC,...FUERA];
 const TODAS='Todas las voces';
 const CARGOS=['Componente','Presidente','Vicepresidente','Secretario/RRSS','Tesorero','Protocolo','Comunicación','Uniformidad','Instrumentos','Dirección Musical'];
 const esJunta=c=>!!c&&c!=='Componente'&&CARGOS.includes(c);
@@ -234,9 +235,9 @@ const TIPO={ensayo:'Ensayo',actuacion:'Actuación'};
 const voces=()=>VOCES_DEF;
 const opt=(v,sel,txt)=>`<option value="${esc(v)}"${v===sel?' selected':''}>${esc(txt||v)}</option>`;
 const og=(l,arr,sel)=>`<optgroup label="${esc(l)}">${arr.map(v=>opt(v,sel)).join('')}</optgroup>`;
-const vozOpts=sel=>og('Viento',VIENTO,sel)+og('Percusión',PERC,sel)+og('Sin partituras',[SINPART],sel);
+const vozOpts=sel=>og('Viento',VIENTO,sel)+og('Percusión',PERC,sel)+og('Fuera de instrumentación',FUERA,sel);
 const partOpts=sel=>opt(TODAS,sel)+og('Viento',VIENTO,sel)+`<optgroup label="Percusión">${opt(GPERC,sel,'Percusión (toda la sección)')}${PERC.map(v=>opt(v,sel)).join('')}</optgroup>`;
-const sinPart=()=>!S.ver&&P().length>0&&P().every(u=>S.mi[u]?.voz===SINPART);
+const sinPart=()=>!S.ver&&P().length>0&&P().every(u=>sinInst(S.mi[u]?.voz));
 const evs=()=>Object.entries(S.ev).map(([id,e])=>({id,...e})).sort((a,b)=>evStart(a)-evStart(b));
 const mis=()=>Object.entries(S.mi).map(([id,m])=>({id,...m}));
 const nombre=id=>{const m=S.mi[id];const n=m?`${m.nombre||''} ${m.apellidos||''}`.trim():'';return n||id||'Componente'};
@@ -371,7 +372,7 @@ V.calendario=()=>{
  h+=`<div class="pan"><h3>Este mes</h3>${ml.map(evRow).join('')||'<p class="mut">Sin eventos este mes.</p>'}</div>`;
  return h;
 };
-const vePara=(p,v)=>!!v&&v!==SINPART&&(p.voz===TODAS||p.voz===v||(p.voz===GPERC&&PERC.includes(v)));
+const vePara=(p,v)=>!!v&&!sinInst(v)&&(p.voz===TODAS||p.voz===v||(p.voz===GPERC&&PERC.includes(v)));
 function verPart(p){if(S.ver)return true;return P().some(u=>vePara(p,S.mi[u]?.voz))}
 const paraQuien=p=>P().length>1?P().filter(u=>vePara(p,S.mi[u]?.voz)).map(nomCorto).join(', '):'';
 V.partituras=()=>{
@@ -403,7 +404,7 @@ function faltanEnFicha(f){
   if(!['propiedad','cesion','no'].includes(f.instrumento))falta.push('corneta Do/Re');else if(f.instrumento!=='no'&&!f.nserie)falta.push('nº de serie de la corneta Do/Re');
   if(!['propiedad','cesion','no'].includes(f.cornetaPistones))falta.push('corneta de pistones');else if(f.cornetaPistones!=='no'&&!f.seriePistones)falta.push('nº de serie de la corneta de pistones');
   if(!['propiedad','cesion','no'].includes(f.mantolin))falta.push('gala/mantolín');
- }else if(f.voz&&f.voz!==SINPART){
+ }else if(f.voz&&!sinInst(f.voz)){
   if(!['propiedad','cesion'].includes(f.instrumento))falta.push('instrumento');else if(!f.nserie)falta.push('nº de serie del instrumento');
  }
  return falta;
@@ -429,7 +430,7 @@ function fichaForm(m,id){
 }
 /* Muestra solo los apartados que corresponden a la voz elegida (cornetas, banderín…). */
 function ajustarFicha(f){
- if(!f)return;const voz=f.elements.voz?.value||'',cor=voz==='Corneta',ban=voz===SINPART;
+ if(!f)return;const voz=f.elements.voz?.value||'',cor=voz==='Corneta',ban=sinInst(voz);
  const ver=(sel,on)=>f.querySelectorAll(sel).forEach(el=>{el.hidden=!on;el.querySelectorAll('input,select,textarea').forEach(i=>i.disabled=!on)});
  ver('.no-corneta',!cor&&!ban);ver('.solo-corneta',cor);
  if(cor){const ins=[...f.querySelectorAll('input[name=instrumentoC]')].find(i=>i.checked)?.value;const pis=[...f.querySelectorAll('input[name=cornetaPistones]')].find(i=>i.checked)?.value;ver('.serie-dore',ins!=='no');ver('.serie-pist',pis!=='no')}
@@ -437,7 +438,7 @@ function ajustarFicha(f){
 function leerFicha(f){const o={};for(const el of f.elements){if(!el.name||el.disabled)continue;if(el.type==='radio'){if(el.checked)o[el.name]=el.value}else o[el.name]=el.value.trim()}if('instrumentoC' in o){o.instrumento=o.instrumentoC;delete o.instrumentoC}if('nserieC' in o){o.nserie=o.nserieC;delete o.nserieC}if(o.ingreso)o.ingreso=Number(o.ingreso)||'';return o}
 function fichaVer(m){
  const yr=new Date().getFullYear(),fila=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:'';const cor=m.voz==='Corneta';
- return `<dl class="kv">${fila('Nombre',`${m.nombre||''} ${m.apellidos||''}`.trim())}${fila('Fecha de nacimiento',m.nacimiento?pdate(m.nacimiento).toLocaleDateString('es-ES'):'')}${fila('Teléfono',m.telefono)}${fila('Correo de contacto',m.emailContacto)}${fila('Cargo',m.cargo||'Componente')}${fila('Tutor',m.tutor)}${fila('Voz',m.voz)}${fila('Año de ingreso',m.ingreso?m.ingreso+' ('+(yr-m.ingreso)+' años)':'')}${fila('Chaqueta',m.chaqueta?ETQ[m.chaqueta]+(m.talla?' · talla '+m.talla:''):'')}${cor?fila('Gala / mantolín',ETQ[m.mantolin]):''}${cor?fila('Corneta Do/Re',m.instrumento?ETQ[m.instrumento]+(m.nserie?' · nº serie '+m.nserie:''):''):m.voz!==SINPART?fila('Instrumento',m.instrumento?ETQ[m.instrumento]+(m.nserie?' · nº serie '+m.nserie:''):''):''}${cor?fila('Corneta de pistones',m.cornetaPistones?ETQ[m.cornetaPistones]+(m.seriePistones?' · nº serie '+m.seriePistones:''):''):''}${fila('Observaciones',m.obs)}</dl>`;
+ return `<dl class="kv">${fila('Nombre',`${m.nombre||''} ${m.apellidos||''}`.trim())}${fila('Fecha de nacimiento',m.nacimiento?pdate(m.nacimiento).toLocaleDateString('es-ES'):'')}${fila('Teléfono',m.telefono)}${fila('Correo de contacto',m.emailContacto)}${fila('Cargo',m.cargo||'Componente')}${fila('Tutor',m.tutor)}${fila('Voz',m.voz)}${fila('Año de ingreso',m.ingreso?m.ingreso+' ('+(yr-m.ingreso)+' años)':'')}${fila('Chaqueta',m.chaqueta?ETQ[m.chaqueta]+(m.talla?' · talla '+m.talla:''):'')}${cor?fila('Gala / mantolín',ETQ[m.mantolin]):''}${cor?fila('Corneta Do/Re',m.instrumento?ETQ[m.instrumento]+(m.nserie?' · nº serie '+m.nserie:''):''):!sinInst(m.voz)?fila('Instrumento',m.instrumento?ETQ[m.instrumento]+(m.nserie?' · nº serie '+m.nserie:''):''):''}${cor?fila('Corneta de pistones',m.cornetaPistones?ETQ[m.cornetaPistones]+(m.seriePistones?' · nº serie '+m.seriePistones:''):''):''}${fila('Observaciones',m.obs)}</dl>`;
 }
 const instResumen=m=>m.voz==='Corneta'?[m.instrumento?'Do/Re: '+ETQC[m.instrumento]:'',m.cornetaPistones?'Pist.: '+ETQC[m.cornetaPistones]:''].filter(Boolean).join(' · '):m.instrumento?ETQC[m.instrumento]:'';
 const pendientes=()=>S.gestor?[]:P().filter(u=>!fichaCompleta(u));
@@ -452,13 +453,18 @@ V['mi-ficha']=()=>{
  return `<div class="head"><div><h2>${propia?'Mi ficha':'Ficha de '+esc(nombre(u))}</h2><p class="mut" style="margin:4px 0 0">Has entrado como ${esc(S.uid)}${propia?'':' · eres su tutor'}. Solo ${propia?'tú':'tú, como tutor,'} y la junta de gobierno podéis ver estos datos.${m.ingreso?` · ${yr-m.ingreso} año${yr-m.ingreso===1?'':'s'} en la formación`:''}</p></div><div class="sp"></div><button class="btn" data-act="salir">Cerrar sesión</button></div>${aviso}${tabs}<div class="pan">${cerrada?`${fichaVer(m)}<p class="mut" style="margin:10px 0 0">Ficha cerrada. Para cualquier cambio, contacta con la junta.</p>`:fichaForm(m,'fm').replace('<form ','<form data-uid="'+esc(u)+'" ')}</div>`;
 };
 V.componentes=()=>{
- const ms=mis().filter(m=>!S.compVoz||(S.compVoz==='__junta'?esJunta(m.cargo):m.voz===S.compVoz)).sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)||(a.apellidos||'').localeCompare(b.apellidos||'','es'));
+ const CF={'':m=>true,junta:m=>esJunta(m.cargo)||m.voz==='Junta de gobierno',chaq:m=>m.chaqueta==='cesion',inst:m=>m.instrumento==='cesion'||m.cornetaPistones==='cesion',pend:m=>!m.fichaCompleta};
+ if(!(S.compFiltro in CF))S.compFiltro='';
+ const ms=mis().filter(m=>!S.compVoz||(S.compVoz==='__junta'?CF.junta(m):m.voz===S.compVoz)).filter(CF[S.compFiltro]).sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)||(a.apellidos||'').localeCompare(b.apellidos||'','es'));
  const yr=new Date().getFullYear();const all=mis();
  const pv={};for(const m of all)pv[m.voz||'Sin voz']=(pv[m.voz||'Sin voz']||0)+1;
  let h=`<div class="head"><div><h2>Componentes</h2><p class="mut" style="margin:4px 0 0">${S.gestor?'Cada componente rellena su ficha; aquí puedes revisarla y corregirla.':'Vista de consulta para la junta de gobierno.'}</p></div><div class="sp"></div><select class="flt" id="cvoz" aria-label="Filtrar por voz" style="width:auto"><option value="">Todos</option><option value="__junta"${S.compVoz==='__junta'?' selected':''}>Junta de gobierno</option>${vozOpts(S.compVoz)}</select><input type="search" class="q" id="cq" placeholder="Buscar nombre…" style="width:auto">${S.gestor?'<button class="btn" data-act="csv-comp">Exportar CSV</button><button class="btn pri" data-act="alta">Dar de alta</button>':''}</div>`;
- h+=`<div class="tiles"><div class="tile"><b>${all.length}</b><span>Componentes</span></div><div class="tile"><b>${all.filter(m=>m.chaqueta==='cesion').length}</b><span>Chaquetas en cesión</span></div><div class="tile"><b>${all.filter(m=>m.instrumento==='cesion').length}</b><span>Instrumentos en cesión</span></div><div class="tile"><b>${all.filter(m=>esJunta(m.cargo)).length}</b><span>Junta de gobierno</span></div></div>`;
- h+=`<p class="mut" style="font-size:14px;margin:-8px 0 16px">${Object.entries(pv).sort((a,b)=>vozOrd(a[0])-vozOrd(b[0])).map(([v,n])=>`${esc(v)} ${n}`).join(' · ')}</p>`;
- h+=ms.length?`<div class="scroll"><table class="stack"><thead><tr><th>Nombre</th><th>Cargo</th><th>Voz</th><th class="n">Ingreso</th><th>Chaqueta</th><th>Instrumento</th><th>Teléfono</th><th class="n">Asistencia</th></tr></thead><tbody>${ms.map(m=>{const s=statsDe(m.id);return `<tr class="click" data-act="ver-comp" data-id="${esc(m.id)}" data-s="${esc(nombre(m.id).toLowerCase())}"><td><b>${esc(nombre(m.id))}</b>${m.nombre?'':'<br><span class="mut" style="font-size:13px">Ficha pendiente</span>'}${sinCorreo(m.id)?'<br><span class="mut" style="font-size:13px">Sin correo</span>':''}${m.tutor?`<br><span class="mut" style="font-size:13px">Tutor: ${esc(m.tutor)}</span>`:''}</td><td>${esJunta(m.cargo)?`<span class="pill ces">${esc(m.cargo)}</span>`:'<span class="mut">Componente</span>'}</td><td>${esc(m.voz||'—')}</td><td class="n">${m.ingreso?esc(m.ingreso)+` <span class="mut">(${yr-m.ingreso} a.)</span>`:'—'}</td><td>${m.chaqueta?`<span class="pill ${m.chaqueta==='cesion'?'ces':'pro'}">${m.chaqueta==='cesion'?'Cesión':'Propia'}</span>`:'—'}${m.talla?' <span class="mut">T. '+esc(m.talla)+'</span>':''}</td><td>${instResumen(m)?`<span class="pill ${/Cesión/.test(instResumen(m))?'ces':'pro'}">${esc(instResumen(m))}</span>`:'—'}${m.voz==='Corneta'&&m.mantolin?`<br><span class="mut" style="font-size:13px">Mantolín: ${ETQC[m.mantolin]}</span>`:''}</td><td style="white-space:nowrap">${esc(m.telefono||'—')}</td><td class="n">${s.t?s.pct+'%':'—'}</td></tr>`}).join('')}</tbody></table></div>`:'<div class="empty">Todavía no hay componentes. Pulsa «Dar de alta» y añade sus correos de Google.</div>';
+ const tile=(k,num,txt)=>`<button class="tile tbtn${S.compFiltro===k?' on':''}" data-act="cfiltro" data-f="${k}" aria-pressed="${S.compFiltro===k}"><b>${num}</b><span>${txt}</span></button>`;
+ h+=`<div class="tiles">${tile('',all.length,'Componentes')}${tile('junta',all.filter(CF.junta).length,'Junta de gobierno')}${tile('chaq',all.filter(CF.chaq).length,'Chaquetas en cesión')}${tile('inst',all.filter(CF.inst).length,'Instrumentos en cesión')}${tile('pend',all.filter(CF.pend).length,'Fichas sin completar')}</div>`;
+ h+=`<p class="mut" style="font-size:14px;margin:-8px 0 16px">Por voz: ${Object.entries(pv).sort((a,b)=>vozOrd(a[0])-vozOrd(b[0])).map(([v,n])=>v==='Sin voz'?`${esc(v)} ${n}`:`<button class="lnk" style="color:${S.compVoz===v?'var(--ice)':'var(--mut)'};font-weight:${S.compVoz===v?600:400}" data-act="cvozf" data-v="${esc(v)}">${esc(v)} ${n}</button>`).join(' · ')}</p>`;
+ const nomCF={junta:'junta de gobierno',chaq:'chaquetas en cesión',inst:'instrumentos en cesión',pend:'fichas sin completar'}[S.compFiltro];
+ if(nomCF||S.compVoz)h+=`<div class="callout" style="display:flex;align-items:center;gap:10px;margin:0 0 12px;flex-wrap:wrap">Mostrando solo: <b>${esc([nomCF,S.compVoz==='__junta'?'junta de gobierno':S.compVoz].filter(Boolean).join(' · '))}</b> (${ms.length})<span style="flex:1"></span><button class="btn sm" data-act="cfiltro" data-f="" data-todo="1">Ver todos</button></div>`;
+ h+=ms.length?`<div class="scroll"><table class="stack"><thead><tr><th>Nombre</th><th>Cargo</th><th>Voz</th><th class="n">Ingreso</th><th>Chaqueta</th><th>Instrumento</th><th>Teléfono</th><th class="n">Asistencia</th></tr></thead><tbody>${ms.map(m=>{const s=statsDe(m.id);return `<tr class="click" data-act="ver-comp" data-id="${esc(m.id)}" data-s="${esc(nombre(m.id).toLowerCase())}"><td><b>${esc(nombre(m.id))}</b>${m.nombre?'':'<br><span class="mut" style="font-size:13px">Ficha pendiente</span>'}${sinCorreo(m.id)?'<br><span class="mut" style="font-size:13px">Sin correo</span>':''}${m.tutor?`<br><span class="mut" style="font-size:13px">Tutor: ${esc(m.tutor)}</span>`:''}</td><td>${esJunta(m.cargo)?`<span class="pill ces">${esc(m.cargo)}</span>`:'<span class="mut">Componente</span>'}</td><td>${esc(m.voz||'—')}</td><td class="n">${m.ingreso?esc(m.ingreso)+` <span class="mut">(${yr-m.ingreso} a.)</span>`:'—'}</td><td>${m.chaqueta?`<span class="pill ${m.chaqueta==='cesion'?'ces':'pro'}">${m.chaqueta==='cesion'?'Cesión':'Propia'}</span>`:'—'}${m.talla?' <span class="mut">T. '+esc(m.talla)+'</span>':''}</td><td>${instResumen(m)?`<span class="pill ${/Cesión/.test(instResumen(m))?'ces':'pro'}">${esc(instResumen(m))}</span>`:'—'}${m.voz==='Corneta'&&m.mantolin?`<br><span class="mut" style="font-size:13px">Mantolín: ${ETQC[m.mantolin]}</span>`:''}</td><td style="white-space:nowrap">${esc(m.telefono||'—')}</td><td class="n">${s.t?s.pct+'%':'—'}</td></tr>`}).join('')}</tbody></table></div>`:(all.length?'<div class="empty">Nadie en este grupo.</div>':'<div class="empty">Todavía no hay componentes. Pulsa «Dar de alta» y añade sus correos de Google.</div>');
  return h;
 };
 V.asistencia=()=>{
@@ -487,7 +493,7 @@ V.asistencia=()=>{
 V.ajustes=()=>{
  return `<div class="head"><h2>Ajustes de la agrupación</h2><div class="sp"></div>${S.hoja?`<a class="btn" href="${esc(S.hoja)}" target="_blank" rel="noopener">Abrir la hoja de cálculo</a>`:''}</div><div class="grid2"><div><div class="pan"><form class="f" id="cfgf"><div class="w"><label for="cf-nombre">Nombre de la agrupación</label><input type="text" id="cf-nombre" value="${esc(S.cfg.nombre||'')}" placeholder="Agrupación Musical Cautivo"></div><div class="w"><label for="cf-sub">Subtítulo</label><input type="text" id="cf-sub" value="${esc(S.cfg.subtitulo||'')}" placeholder="Toledo"></div><div class="w acts" style="margin:0"><button class="btn pri">Guardar</button></div></form></div>
  <div class="pan"><h3>Junta de gobierno (gestores)</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Estas cuentas pueden programar, subir partituras, pasar lista y ver todas las fichas. El cargo de junta (en la ficha) solo da visión completa en modo consulta; el acceso de gestor se da aquí.</p>${S.gest.map(g=>`<div class="file"><span class="nm">${esc(S.mi[g.email]?.nombre?nombre(g.email):g.email)}${S.mi[g.email]?.nombre?`<br><span class="mut" style="font-size:13px">${esc(g.email)}</span>`:''}</span><span class="pill ${g.origen==='cargo'?'ces':'pro'}">${esc(g.origen==='propietario'?'Cuenta de la banda':g.origen==='cargo'?(g.cargo||cargoDe(g.email)):'Acceso de gestor')}</span>${g.email===S.uid?'<span class="mut" style="font-size:14px">tú</span>':''}${g.origen==='lista'?`<button class="btn sm ko" data-act="quitar-gest" data-u="${esc(g.email)}">Quitar</button>`:''}</div>`).join('')}<form id="gestf" style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap"><input type="email" id="gest-em" required placeholder="correo@gmail.com" aria-label="Correo del nuevo gestor" style="flex:1;min-width:12em"><button class="btn pri">Añadir gestor</button></form></div></div>
- <div class="pan"><h3>Voces y grupos</h3><dl class="kv"><dt>Viento</dt><dd>${VIENTO.map(esc).join(', ')}</dd><dt>Percusión</dt><dd>${PERC.map(esc).join(', ')}</dd><dt>Sin partituras</dt><dd>${esc(SINPART)} (solo calendario y asistencia)</dd></dl><h3 style="margin-top:18px">Dónde se guarda todo</h3><p>Fichas, convocatorias, respuestas y asistencia se guardan en la hoja de cálculo de la agrupación, cada una en su pestaña. Las partituras se guardan en la carpeta «Partituras AM Cautivo» de Google Drive.</p><p class="mut" style="font-size:14px">Para que alguien entre, dale de alta con su correo de Google en Componentes.</p></div></div>`;
+ <div class="pan"><h3>Voces y grupos</h3><dl class="kv"><dt>Viento</dt><dd>${VIENTO.map(esc).join(', ')}</dd><dt>Percusión</dt><dd>${PERC.map(esc).join(', ')}</dd><dt>Fuera de instrumentación</dt><dd>${FUERA.map(esc).join(', ')} (calendario y asistencia; sin partituras ni instrumento)</dd></dl><h3 style="margin-top:18px">Dónde se guarda todo</h3><p>Fichas, convocatorias, respuestas y asistencia se guardan en la hoja de cálculo de la agrupación, cada una en su pestaña. Las partituras se guardan en la carpeta «Partituras AM Cautivo» de Google Drive.</p><p class="mut" style="font-size:14px">Para que alguien entre, dale de alta con su correo de Google en Componentes.</p></div></div>`;
 };
 
 /* ---------- render ---------- */
@@ -541,7 +547,7 @@ function openEvForm(id,fecha){
  <div><label for="ev-h">Hora de inicio</label><input type="time" id="ev-h" value="${esc(e.hora||'')}"></div><div><label for="ev-hf">Hora de fin</label><input type="time" id="ev-hf" value="${esc(e.horaFin||'')}"></div>
  <div class="w"><label for="ev-u">Uniformidad</label><input type="text" id="ev-u" value="${esc(e.uniformidad||'')}" placeholder="Chaqueta de gala, ropa de calle…"></div>
  <div class="w"><label for="ev-n">Notas</label><textarea id="ev-n">${esc(e.notas||'')}</textarea></div>
- <div class="w"><fieldset><legend>Convocatoria</legend><label style="font-weight:500;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ev-all"${vs.length?'':' checked'}> Toda la agrupación</label><div class="checks" id="ev-vs"${vs.length?'':' hidden'}>${[['Viento',VIENTO],['Percusión',PERC],['Otros',[SINPART]]].map(([g,a])=>`<div class="g">${g}</div>`+a.map(v=>`<label><input type="checkbox" value="${esc(v)}"${vs.includes(v)?' checked':''}> ${esc(v)}</label>`).join('')).join('')}</div></fieldset></div>
+ <div class="w"><fieldset><legend>Convocatoria</legend><label style="font-weight:500;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ev-all"${vs.length?'':' checked'}> Toda la agrupación</label><div class="checks" id="ev-vs"${vs.length?'':' hidden'}>${[['Viento',VIENTO],['Percusión',PERC],['Fuera de instrumentación',FUERA]].map(([g,a])=>`<div class="g">${g}</div>`+a.map(v=>`<label><input type="checkbox" value="${esc(v)}"${vs.includes(v)?' checked':''}> ${esc(v)}</label>`).join('')).join('')}</div></fieldset></div>
  ${id?'':`<div class="w"><label for="ev-rep">Repetir cada semana hasta (opcional)</label><input type="date" id="ev-rep"></div>`}
  <div class="w acts" style="margin:0"><button class="btn pri">${id?'Guardar cambios':'Crear'}</button></div></form>`);
 }
@@ -630,6 +636,8 @@ document.addEventListener('click',async ev=>{
  if(a==='listado'){if(!await ask('¿Enviar ahora el listado en PDF a Dirección Musical?','Enviar'))return;toast('Enviando listado…');enviar('enviarListado',{id}).then(r=>toast('Listado enviado a '+(r?.enviadoA||[]).join(', '))).catch(()=>{});return}
  if(a==='del-ev'){if(!await ask('¿Eliminar este evento?'))return;delete S.ev[id];render(true);enviar('borrarEvento',{id},'Evento eliminado').catch(()=>{});return}
  if(a==='ir-asis'){S.asisEv=id;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}
+ if(a==='cfiltro'){S.compFiltro=b.dataset.f;if(b.dataset.todo||!b.dataset.f)S.compVoz='';render(true);return}
+ if(a==='cvozf'){S.compVoz=S.compVoz===b.dataset.v?'':b.dataset.v;render(true);return}
  if(a==='afiltro'){S.asisFiltro=b.dataset.f;render(true);return}
  if(a==='mark'){const u=b.dataset.u,v=b.dataset.v;const m=(S.ctl[S.asisEv]=S.ctl[S.asisEv]||{});const nv=m[u]===v?'':v;if(nv)m[u]=nv;else delete m[u];render(true);enviar('marcar',{eventoId:S.asisEv,marcas:[{email:u,v:nv}]}).catch(()=>{});return}
  if(a==='bulk-p'){const e={id:S.asisEv,...S.ev[S.asisEv]};const m=(S.ctl[S.asisEv]=S.ctl[S.asisEv]||{});const marcas=[];for(const u of cuenta(e).ids)if(resp(u,e.id)?.e==='si'&&!m[u]){m[u]='p';marcas.push({email:u,v:'p'})}render(true);if(!marcas.length){toast('No hay confirmados sin marcar');return}enviar('marcar',{eventoId:e.id,marcas},marcas.length+' marcados como presentes').catch(()=>{});return}

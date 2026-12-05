@@ -26,8 +26,9 @@ const HOJAS = {
 
 const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib', 'Trompa en Fa'];
 const PERC = ['Lira', 'Platillos', 'Caja', 'Tambor', 'Bombo'];
-const SINPART = 'Banderín – escoltas';
-const VOCES = VIENTO.concat(PERC, [SINPART]);
+const FUERA = ['Banderín', 'Escoltas', 'Junta de gobierno']; // fuera de instrumentación
+function sinInst_(v) { return FUERA.indexOf(v) >= 0; }
+const VOCES = VIENTO.concat(PERC, FUERA);
 const TODAS = 'Todas las voces';
 const GPERC = 'Percusión';
 const CARGOS = ['Componente', 'Presidente', 'Vicepresidente', 'Secretario/RRSS', 'Tesorero', 'Protocolo', 'Comunicación', 'Uniformidad', 'Instrumentos', 'Dirección Musical'];
@@ -195,7 +196,7 @@ function listaGestores_(comps) {
 }
 
 function vePartitura_(vozPartitura, vozComp) {
-  if (!vozComp || vozComp === SINPART) return false;
+  if (!vozComp || sinInst_(vozComp)) return false;
   return vozPartitura === TODAS || vozPartitura === vozComp || (vozPartitura === GPERC && PERC.indexOf(vozComp) >= 0);
 }
 
@@ -226,7 +227,7 @@ function faltanEnFicha_(f) {
     if (PCN.indexOf(f.cornetaPistones) < 0) falta.push('corneta de pistones');
     else if (f.cornetaPistones !== 'no' && !f.seriePistones) falta.push('nº de serie de la corneta de pistones');
     if (PCN.indexOf(f.mantolin) < 0) falta.push('gala/mantolín');
-  } else if (f.voz && f.voz !== SINPART) {
+  } else if (f.voz && !sinInst_(f.voz)) {
     if (['propiedad', 'cesion'].indexOf(f.instrumento) < 0) falta.push('instrumento');
     else if (!f.nserie) falta.push('nº de serie del instrumento');
   }
@@ -245,7 +246,7 @@ function guardarFicha_(req, yo) {
   ['chaqueta'].forEach(function (k) { if (['propiedad', 'cesion', ''].indexOf(fila[k]) < 0) fila[k] = ''; });
   ['instrumento', 'cornetaPistones', 'mantolin'].forEach(function (k) { if (PCN.concat(['']).indexOf(fila[k]) < 0) fila[k] = ''; });
   if (fila.voz !== 'Corneta') { fila.cornetaPistones = ''; fila.seriePistones = ''; fila.mantolin = ''; }
-  if (fila.voz === SINPART) { fila.instrumento = ''; fila.nserie = ''; }
+  if (sinInst_(fila.voz)) { fila.instrumento = ''; fila.nserie = ''; }
   if (fila.instrumento === 'no') fila.nserie = '';
   if (fila.cornetaPistones === 'no') fila.seriePistones = '';
   if (!txt_(fila.nombre)) throw new Error('El nombre es obligatorio');
@@ -611,7 +612,7 @@ function htmlListado_(e, si, no, pe, resp, nombre) {
     h += '<table width="100%" style="width:100%;border-collapse:collapse;font-size:12px"><tr bgcolor="#eeeeee" style="background:#eeeeee;font-weight:bold"><td width="30">Nº</td><td width="' + (conMotivo ? '35%' : '55%') + '">Nombre y apellidos</td><td>Voz</td>' + (conMotivo ? '<td>Motivo</td>' : '') + '</tr>';
     lista.forEach(function (c, i) {
       const r = resp[c.email] || {};
-      if (c.voz === SINPART && (i === 0 || lista[i - 1].voz !== SINPART)) h += '<tr><td colspan="' + (conMotivo ? 4 : 3) + '" style="font-size:11px;color:#555;padding-top:10px"><i>Fuera de instrumentación</i></td></tr>';
+      if (sinInst_(c.voz) && (i === 0 || !sinInst_(lista[i - 1].voz))) h += '<tr><td colspan="' + (conMotivo ? 4 : 3) + '" style="font-size:11px;color:#555;padding-top:10px"><i>Fuera de instrumentación</i></td></tr>';
       h += fila(c, i, fondo, conMotivo ? esc_((r.motivoTipo || '') + (r.motivo ? ': ' + r.motivo : '')) : undefined);
     });
     return h + '</table>';
