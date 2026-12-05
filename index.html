@@ -482,6 +482,7 @@ V.ajustes=()=>{
 
 /* ---------- render ---------- */
 function render(force){
+ if(!S.loaded||!token)return; // sin sesión válida y confirmada por el servidor no se dibuja nada
  if(S.loaded&&pendientes().length&&S.view!=='mi-ficha'){S.view='mi-ficha';force=true;if(location.hash!=='#mi-ficha')history.replaceState(null,'','#mi-ficha')}
  nav();
  if(S.dirty&&!force)return;
@@ -495,7 +496,7 @@ function filtrar(){
  if(pq)for(const s of document.querySelectorAll('.obra'))s.hidden=!!pq.value&&!s.dataset.s.includes(pq.value.toLowerCase());
  if(cq)for(const r of document.querySelectorAll('tr[data-s]'))r.hidden=!!cq.value&&!r.dataset.s.includes(cq.value.toLowerCase());
 }
-function go(){const h=location.hash.slice(1);S.view=V[h]?h:'inicio';S.dirty=false;render(true);window.scrollTo(0,0)}
+function go(){if(!S.loaded||!token)return;const h=location.hash.slice(1);S.view=V[h]?h:'inicio';S.dirty=false;render(true);window.scrollTo(0,0)}
 window.addEventListener('hashchange',go);
 
 /* ---------- event modal ---------- */
@@ -707,7 +708,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch{return 0}};
 function guardarToken(t){token=t;try{localStorage.setItem('amc_tk',t)}catch{}}
 function pantallaLogin(msg){
- S.loaded=false;$('#nav').innerHTML='';$('#who').innerHTML='';
+ S.loaded=false;$('#nav').innerHTML='';$('#who').innerHTML='';S.mi={};S.ev={};S.part={};S.resp={};S.ctl={};S.gestor=false;S.junta=false;S.ver=false;S.tut=[];close();if(location.hash)history.replaceState(null,'',location.pathname);
  $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con la cuenta de Google que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div><div id="inst" style="text-align:left;margin-top:18px">${bannerInstalar(false)}</div><p class="mut" style="font-size:13px;margin:18px 0 0"><a href="privacidad.html">Política de privacidad</a> · <a href="terminos.html">Condiciones de uso</a></p></div>`;
  if(window.google?.accounts?.id)google.accounts.id.renderButton($('#gbtn'),{theme:'filled_black',size:'large',shape:'pill',text:'signin_with',locale:'es'});
 }
