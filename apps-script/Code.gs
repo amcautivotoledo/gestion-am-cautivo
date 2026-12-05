@@ -13,6 +13,7 @@
 const CLIENT_ID = '1004009253105-g4vsfguodrcv44rplu1gc0kr70mtbmjf.apps.googleusercontent.com';
 const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
+const URL_APP = 'https://amcautivotoledo.github.io/gestion-am-cautivo/';
 
 const HOJAS = {
   Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono'],
@@ -105,6 +106,7 @@ function doPost(e) {
     const email = String(req.token || '').indexOf('amc_') === 0 ? verificarSesion_(req.token) : verificar_(req.token);
     const yo = quienSoy_(email);
     if (!yo.acceso || !email) return json_({ ok: false, error: 'sin_acceso' });
+    try { marcarAcceso_(email); } catch (e2) {}
     const fn = ACCIONES[req.action];
     if (!fn) return json_({ ok: false, error: 'accion_desconocida' });
     if (fn.gestor && !yo.gestor) return json_({ ok: false, error: 'solo_gestores' });
@@ -140,7 +142,10 @@ const ACCIONES = {
   guardarFormacion: { escribe: true, gestor: true, run: guardarFormacion_ },
   borrarFormacion: { escribe: true, gestor: true, run: borrarFormacion_ },
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
-  gestores: { escribe: true, gestor: true, run: gestores_ }
+  gestores: { escribe: true, gestor: true, run: gestores_ },
+  invitaciones: { gestor: true, run: invitaciones_ },
+  invitar: { escribe: true, gestor: true, run: invitar_ },
+  invitacionMuestra: { gestor: true, run: invitacionMuestra_ }
 };
 
 /* ------------------------------------------------------------------ */
@@ -584,6 +589,7 @@ function ordenVoz_(v) { const i = VOCES.indexOf(v); return i < 0 ? 999 : i; }
 /* Lo ejecuta un activador cada 5 minutos (lo crea «configurar»). */
 function enviarListadosPendientes() {
   try { limpiezaDiaria_(); } catch (err) {}
+  try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
   const ahora = new Date();
   const props = PropertiesService.getScriptProperties();
   filas_('Eventos').forEach(function (e) {
@@ -872,4 +878,198 @@ function borrarFormacion_(req) {
   if (!/^ev_[\w-]+$/.test(String(req.id || ''))) throw new Error('Solo se pueden borrar formaciones de actuaciones');
   borrar_('Formaciones', function (r) { return r.id === req.id; });
   return true;
+}
+
+/* ------------------------------------------------------------------ */
+/* Invitaciones de primer acceso                                       */
+/* ------------------------------------------------------------------ */
+/* Se invita solo a correos dados de alta: componentes con correo propio y
+   tutores de menores. Cada uno recibe un correo con su nombre, el enlace de la
+   app, cómo entrar, cómo instalarla y el aviso de que debe rellenar la ficha.
+   Estado de cada invitación: propiedad «inv_<correo>» = {f: fecha, e: estado, d: detalle}.
+   Estados: enviada, error (no se pudo enviar), rebotada (llegó un aviso de no entrega), cola. */
+const RESERVA_CORREOS = 15;   // se guardan para códigos de acceso y listados de ensayo
+
+function correoValido_(m) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(m || '')); }
+
+function marcarAcceso_(email) {
+  const cache = CacheService.getScriptCache(), k = 'acc_' + hash_(email);
+  if (cache.get(k)) return;
+  const props = PropertiesService.getScriptProperties();
+  if (!props.getProperty(k)) props.setProperty(k, ahoraISO_());
+  cache.put(k, '1', 21600);
+}
+
+/* Quién debe recibir invitación, con su nombre y, si es tutor, sus menores. */
+function destinatariosInv_() {
+  const banda = propietario_(), todas = filas_('Componentes'), comps = componentes_();
+  const nombre = function (c) { return ((c.nombre || '') + ' ' + (c.apellidos || '')).trim(); };
+  const out = {};
+  comps.forEach(function (c) {
+    if (!correoValido_(c.email) || c.email === banda) return;
+    out[c.email] = { email: c.email, nombre: nombre(c), componente: true, hijos: [], hecho: c.fichaCompleta === 'x' || !!c.fichaCompleta };
+  });
+  todas.forEach(function (c) {
+    const t = String(c.tutor || '').trim().toLowerCase();
+    if (!correoValido_(t) || t === banda) return;
+    const propia = todas.filter(function (x) { return x.email === t; })[0];
+    const r = out[t] || (out[t] = { email: t, nombre: (propia && nombre(propia)) || c.tutorNombre || '', componente: false, hijos: [], hecho: true });
+    if (!r.nombre && c.tutorNombre) r.nombre = c.tutorNombre;
+    r.hijos.push(nombre(c) || 'tu hijo/a');
+    if (!c.fichaCompleta) r.hecho = false;
+  });
+  // Ya ha entrado: hay registro de acceso, o una sesión abierta, o su ficha (y la de sus menores) está completa.
+  const props = PropertiesService.getScriptProperties().getProperties(), ses = {};
+  Object.keys(props).forEach(function (k) { if (k.indexOf('ses_') === 0) try { ses[JSON.parse(props[k]).e] = true; } catch (e) {} });
+  return Object.keys(out).map(function (m) {
+    const r = out[m];
+    r.acceso = props['acc_' + hash_(m)] || (ses[m] ? 'sí' : '') || (r.hecho && (r.componente || r.hijos.length) ? 'ficha' : '');
+    try { r.inv = JSON.parse(props['inv_' + m] || 'null'); } catch (e) { r.inv = null; }
+    delete r.hecho;
+    return r;
+  }).sort(function (a, b) { return (a.nombre || a.email).localeCompare(b.nombre || b.email, 'es'); });
+}
+
+function primerNombre_(r) { return String(r.nombre || '').split(' ')[0] || ''; }
+
+function mensajeInv_(r) {
+  const nom = primerNombre_(r);
+  const tutor = r.hijos && r.hijos.length > 0;
+  const hijos = (r.hijos || []).join(', ').replace(/, ([^,]*)$/, ' y $1');
+  const asunto = 'Tu acceso a la app de la Agrupación Musical Cautivo';
+  const p = function (t) { return '<p style="margin:0 0 14px">' + t + '</p>'; };
+  const h = function (t) { return '<h3 style="font-size:16px;margin:22px 0 8px;color:#0D0E10">' + t + '</h3>'; };
+  const li = function (a) { return '<ul style="margin:0 0 14px;padding-left:20px">' + a.map(function (x) { return '<li style="margin:0 0 6px">' + x + '</li>'; }).join('') + '</ul>'; };
+  let html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#272A30;max-width:560px;margin:0 auto">' +
+    '<div style="background:#0D0E10;color:#F3F4F6;padding:18px 22px;border-radius:10px 10px 0 0"><div style="font-size:18px;font-weight:bold">Agrupación Musical Cautivo</div><div style="color:#9CA3AF;font-size:13px">Toledo</div></div>' +
+    '<div style="border:1px solid #e5e7eb;border-top:0;padding:22px;border-radius:0 0 10px 10px">' +
+    p('Hola' + (nom ? ' ' + esc_(nom) : '') + ':') +
+    (tutor
+      ? p('La agrupación estrena su aplicación de gestión. Como tutor/a de <b>' + esc_(hijos) + '</b>, desde ella podrás ver el calendario de ensayos y actuaciones, confirmar su asistencia, consultar sus partituras y su sitio en cada formación, y mantener sus datos al día.' + (r.componente ? ' También tendrás acceso a todo lo tuyo como componente.' : ''))
+      : p('La agrupación estrena su aplicación de gestión. Desde ella podrás ver el calendario de ensayos y actuaciones y confirmar tu asistencia, descargar las partituras de tu voz, ver tu sitio en cada formación y mantener tus datos al día.')) +
+    '<p style="text-align:center;margin:22px 0"><a href="' + URL_APP + '" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:bold;display:inline-block">Entrar en la app</a></p>' +
+    h('Cómo entrar') +
+    p('Entra siempre con este correo: <b>' + esc_(r.email) + '</b>. Por seguridad, la app solo deja pasar a los correos dados de alta por la agrupación.') +
+    li(['<b>Si es un correo de Gmail:</b> pulsa «Iniciar sesión con Google».',
+        '<b>Si es de otro tipo</b> (Hotmail, Outlook, iCloud, Yahoo…): pulsa «Entrar con un código por correo», escribe tu correo y te llegará un código de 6 dígitos. Si no lo ves, mira en el correo no deseado.']) +
+    h('Primer acceso: ' + (tutor ? 'vuestros datos' : 'tu ficha')) +
+    (tutor
+      ? p('La primera vez, la app te pedirá tus datos como tutor/a (nombre y teléfono) y después la ficha de datos personales de ' + esc_(hijos) + (r.componente ? ', además de la tuya' : '') + '. Es obligatorio completarlas para seguir.')
+      : p('La primera vez, la app te pedirá rellenar tu <b>ficha de datos personales</b>: nombre, fecha de nacimiento, teléfono, año de ingreso, voz, chaqueta e instrumento. Es obligatorio completarla para seguir.')) +
+    p('Revisa bien los datos antes de guardar: una vez guardada, la ficha queda bloqueada y solo la junta puede modificarla.') +
+    h('Instálala en tu móvil') +
+    li(['<b>Android:</b> abre el enlace con Chrome, toca el menú ⋮ y elige «Instalar aplicación» (o «Añadir a pantalla de inicio»).',
+        '<b>iPhone:</b> abre el enlace con Safari, toca el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio».']) +
+    p('Así tendrás el escudo de la agrupación entre tus aplicaciones. La sesión se queda abierta; solo tendrás que volver a entrar si pasas 90 días sin usarla.') +
+    p('Si tienes cualquier problema para entrar, responde a este correo.') +
+    p('Un saludo,<br><b>Agrupación Musical Cautivo</b>') +
+    '</div></div>';
+  return { asunto: asunto, html: html };
+}
+
+function guardarInv_(email, e, d) {
+  PropertiesService.getScriptProperties().setProperty('inv_' + email, JSON.stringify({ f: ahoraISO_(), e: e, d: d || '' }));
+}
+
+function enviarInv_(r) {
+  const m = mensajeInv_(r);
+  try {
+    MailApp.sendEmail({ to: r.email, subject: m.asunto, htmlBody: m.html, name: 'AM Cautivo', replyTo: propietario_() });
+    guardarInv_(r.email, 'enviada');
+    return true;
+  } catch (err) {
+    guardarInv_(r.email, 'error', explicarErrorCorreo_(err).replace('No se pudo enviar el listado: ', ''));
+    return false;
+  }
+}
+
+function cuotaInv_() { return Math.max(0, MailApp.getRemainingDailyQuota() - RESERVA_CORREOS); }
+
+/* Envía a una persona (email) o a todas las que todavía no han entrado (modo «pendientes»).
+   Lo que no cabe en el límite diario de Google queda en cola y sale solo en cuanto haya cupo. */
+function invitar_(req) {
+  const todos = destinatariosInv_();
+  let lista;
+  if (req.email) {
+    lista = todos.filter(function (r) { return r.email === String(req.email).toLowerCase(); });
+    if (!lista.length) throw new Error('Ese correo no está dado de alta');
+  } else {
+    lista = todos.filter(function (r) { return !r.acceso && (req.reenviar || !r.inv || r.inv.e !== 'enviada'); });
+  }
+  const props = PropertiesService.getScriptProperties();
+  let cola = JSON.parse(props.getProperty('inv_cola') || '[]');
+  let cupo = cuotaInv_(), env = 0, err = 0;
+  lista.forEach(function (r) {
+    if (cupo <= 0) { if (cola.indexOf(r.email) < 0) cola.push(r.email); guardarInv_(r.email, 'cola'); return; }
+    cola = cola.filter(function (m) { return m !== r.email; });
+    if (enviarInv_(r)) env++; else err++;
+    cupo--;
+  });
+  props.setProperty('inv_cola', JSON.stringify(cola));
+  return { enviados: env, errores: err, enCola: cola.length, lista: destinatariosInv_(), cuota: cuotaInv_() };
+}
+
+function procesarColaInv_() {
+  const props = PropertiesService.getScriptProperties();
+  let cola = JSON.parse(props.getProperty('inv_cola') || '[]');
+  if (!cola.length) return;
+  let cupo = cuotaInv_();
+  if (cupo <= 0) return;
+  const todos = {};
+  destinatariosInv_().forEach(function (r) { todos[r.email] = r; });
+  const resto = [];
+  cola.forEach(function (m) {
+    const r = todos[m];
+    if (!r || r.acceso) return;
+    if (cupo <= 0) { resto.push(m); return; }
+    enviarInv_(r); cupo--;
+  });
+  props.setProperty('inv_cola', JSON.stringify(resto));
+}
+
+/* Busca en el correo de la agrupación los avisos de «no entregado» que hayan
+   llegado después de cada invitación y marca esas invitaciones como rebotadas. */
+function revisarRebotes_(lista) {
+  const enviadas = {};
+  lista.forEach(function (r) { if (r.inv && (r.inv.e === 'enviada' || r.inv.e === 'rebotada')) enviadas[r.email] = Date.parse(r.inv.f); });
+  const correos = Object.keys(enviadas);
+  if (!correos.length) return;
+  const hilos = GmailApp.search('from:(mailer-daemon OR postmaster) newer_than:30d', 0, 100);
+  hilos.forEach(function (t) {
+    t.getMessages().forEach(function (msg) {
+      const cuando = msg.getDate().getTime(), cuerpo = msg.getPlainBody() || '';
+      const txt = cuerpo.toLowerCase();
+      correos.forEach(function (m) {
+        if (cuando < enviadas[m] || txt.indexOf(m) < 0) return;
+        const linea = cuerpo.split(/\n/).map(function (l) { return l.trim(); }).filter(function (l) { return l && l.toLowerCase().indexOf(m) < 0 && l.length > 25; })[0] || '';
+        guardarInv_(m, 'rebotada', 'Google avisó de que no se pudo entregar' + (linea ? ': «' + linea.slice(0, 160) + '»' : '.'));
+        enviadas[m] = Infinity;
+      });
+    });
+  });
+}
+
+function invitaciones_(req) {
+  let lista = destinatariosInv_(), rebotes = 'ok';
+  try { revisarRebotes_(lista); lista = destinatariosInv_(); }
+  catch (err) { rebotes = /permis|autoriz|authoriz|gmail/i.test(String(err)) ? 'sin_permiso' : 'error'; }
+  return { lista: lista, cuota: cuotaInv_(), cola: JSON.parse(PropertiesService.getScriptProperties().getProperty('inv_cola') || '[]').length, rebotes: rebotes };
+}
+
+/* Vista previa del correo tal y como le llegaría a una persona (o a ti mismo), y envío de prueba. */
+function invitacionMuestra_(req, yo) {
+  const todos = destinatariosInv_();
+  const r = todos.filter(function (x) { return x.email === String(req.email || '').toLowerCase(); })[0] ||
+    { email: yo.email, nombre: (todos.filter(function (x) { return x.email === yo.email; })[0] || {}).nombre || '', componente: true, hijos: [] };
+  const m = mensajeInv_(r);
+  if (req.enviar) MailApp.sendEmail({ to: yo.email, subject: '[Prueba] ' + m.asunto, htmlBody: m.html, name: 'AM Cautivo', replyTo: propietario_() });
+  return m;
+}
+
+/* Ejecútala una vez desde el editor (elige «autorizarInvitaciones» y pulsa Ejecutar) y
+   acepta los permisos: así la app puede comprobar si alguna invitación ha rebotado. */
+function autorizarInvitaciones() {
+  GmailApp.search('from:mailer-daemon newer_than:1d', 0, 1);
+  activadorListados_();
+  Logger.log('Permisos correctos. Correos que quedan hoy: ' + MailApp.getRemainingDailyQuota());
 }
