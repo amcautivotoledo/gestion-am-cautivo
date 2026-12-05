@@ -26,7 +26,7 @@ const HOJAS = {
 
 const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib', 'Trompa en Fa'];
 const PERC = ['Lira', 'Platillos', 'Caja', 'Tambor', 'Bombo'];
-const FUERA = ['Banderín', 'Escoltas', 'Junta de gobierno']; // fuera de instrumentación
+const FUERA = ['Junta de gobierno', 'Banderín', 'Escoltas']; // fuera de instrumentación
 function sinInst_(v) { return FUERA.indexOf(v) >= 0; }
 const VOCES = FUERA.concat(VIENTO, PERC); // orden de todas las listas y documentos
 const TODAS = 'Todas las voces';

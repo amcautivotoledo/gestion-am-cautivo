@@ -196,7 +196,7 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const VIENTO=['Trompeta 1º','Trompeta 2º','Trompeta 3º','Corneta','Trombón','Trombón de pistones','Bombardino','Bombardino en Sib','Tuba','Tuba en Sib','Trompa en Fa'];
 const PERC=['Lira','Platillos','Caja','Tambor','Bombo'];
-const FUERA=['Banderín','Escoltas','Junta de gobierno']; // fuera de instrumentación: sin partituras ni instrumento
+const FUERA=['Junta de gobierno','Banderín','Escoltas']; // fuera de instrumentación: sin partituras ni instrumento
 const sinInst=v=>FUERA.includes(v);
 const GPERC='Percusión';
 const VOCES_DEF=[...FUERA,...VIENTO,...PERC]; // orden de todas las listas y documentos
