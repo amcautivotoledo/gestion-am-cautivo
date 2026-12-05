@@ -23,8 +23,10 @@ const HOJAS = {
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida'],
   Config: ['clave', 'valor'],
-  Formaciones: ['id', 'tipo', 'evento', 'config', 'asig', 'actualizado']
+  Formaciones: ['id', 'tipo', 'evento', 'config', 'asig', 'actualizado'],
+  Marchas: ['id', 'titulo', 'compositor', 'repertorios', 'guionId', 'guionNombre', 'notas', 'actualizado']
 };
+const REPERTORIOS = ['procesional', 'funebre', 'ordinario', 'navidad'];
 
 const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib', 'Trompa en Fa'];
 const PERC = ['Lira', 'Platillos', 'Caja', 'Tambor', 'Bombo'];
@@ -143,6 +145,10 @@ const ACCIONES = {
   borrarFormacion: { escribe: true, gestor: true, run: borrarFormacion_ },
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
   gestores: { escribe: true, gestor: true, run: gestores_ },
+  guardarMarcha: { escribe: true, run: guardarMarcha_ },
+  borrarMarcha: { escribe: true, run: borrarMarcha_ },
+  subirGuion: { escribe: true, run: subirGuion_ },
+  quitarGuion: { escribe: true, run: quitarGuion_ },
   invitaciones: { gestor: true, run: invitaciones_ },
   invitar: { escribe: true, gestor: true, run: invitar_ },
   invitacionMuestra: { gestor: true, run: invitacionMuestra_ }
@@ -180,7 +186,7 @@ function quienSoy_(email) {
   const tut = filas_('Componentes').filter(function (c) { return String(c.tutor || '').trim().toLowerCase() === email; }).map(function (c) { return c.email; });
   const gest = email === propietario_() || filas_('Gestores').some(function (g) { return g.email === email; });
   const junta = comp && esJunta_(fila.cargo);
-  return { email: email, gestor: gest, junta: junta, ver: gest || junta, componente: comp, tutelados: tut, acceso: gest || comp || tut.length > 0 };
+  return { email: email, gestor: gest, junta: junta, ver: gest || junta, componente: comp, tutelados: tut, acceso: gest || comp || tut.length > 0, dirMusical: gest || (comp && fila.cargo === 'Dirección Musical') };
 }
 
 /* ------------------------------------------------------------------ */
@@ -214,7 +220,7 @@ function cargar_(req, yo) {
     miembros = comps.filter(function (c) { return personas.indexOf(c.email) >= 0; });
   }
   return {
-    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_() },
+    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, dirMusical: !!yo.dirMusical, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_() },
     cfg: cfg,
     miembros: miembros,
     gestores: yo.ver ? listaGestores_(comps) : [],
@@ -223,6 +229,7 @@ function cargar_(req, yo) {
     asistencia: asis.map(function (a) { return { eventoId: a.eventoId, email: a.email, v: { Presente: 'p', Falta: 'f', Justificada: 'j' }[a.estado] }; }),
     partituras: partituras,
     formaciones: formacionesPara_(comps),
+    marchas: yo.ver ? marchas_() : [],
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : ''
   };
 }
@@ -1091,4 +1098,69 @@ function revisionInv_() {
     else vistos[m] = nombre(c);
   });
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dirección musical: repertorio de marchas y guiones                   */
+/* ------------------------------------------------------------------ */
+/* Las ve toda la junta y los gestores; las cambian los gestores y quien
+   tenga el cargo «Dirección Musical». Los guiones (PDF) van a la carpeta de partituras. */
+function asegurarHoja_(n) {
+  const ss = SpreadsheetApp.getActive();
+  if (ss.getSheetByName(n)) return;
+  const sh = ss.insertSheet(n);
+  sh.getRange(1, 1, 1, HOJAS[n].length).setValues([HOJAS[n]]).setFontWeight('bold').setBackground('#181A1F').setFontColor('#F3F4F6');
+  sh.setFrozenRows(1);
+  sh.getRange(1, 1, sh.getMaxRows(), HOJAS[n].length).setNumberFormat('@');
+}
+
+function marchas_() {
+  asegurarHoja_('Marchas');
+  return filas_('Marchas').map(function (m) { m.repertorios = m.repertorios ? m.repertorios.split('|') : []; return m; });
+}
+
+function soloDireccion_(yo) { if (!yo.dirMusical) throw new Error('Solo Dirección musical y los gestores pueden cambiar el repertorio'); }
+
+function guardarMarcha_(req, yo) {
+  soloDireccion_(yo); asegurarHoja_('Marchas');
+  const m = req.marcha || {};
+  const titulo = txt_(m.titulo);
+  if (!titulo) throw new Error('Escribe el título de la marcha');
+  const reps = (m.repertorios || []).filter(function (r) { return REPERTORIOS.indexOf(r) >= 0; });
+  if (!reps.length) throw new Error('Elige al menos un repertorio');
+  const id = txt_(m.id) || Utilities.getUuid().slice(0, 13);
+  if (filas_('Marchas').some(function (x) { return x.id !== id && x.titulo.toLowerCase() === titulo.toLowerCase(); })) throw new Error('Ya hay una marcha con ese título');
+  upsert_('Marchas', ['id'], { id: id, titulo: titulo, compositor: txt_(m.compositor), repertorios: reps.join('|'), notas: txt_(m.notas), actualizado: ahora_() });
+  return marchas_().filter(function (x) { return x.id === id; })[0];
+}
+
+function borrarMarcha_(req, yo) {
+  soloDireccion_(yo);
+  const m = filas_('Marchas').filter(function (x) { return x.id === req.id; })[0];
+  if (m && m.guionId) { try { DriveApp.getFileById(m.guionId).setTrashed(true); } catch (e) {} }
+  borrar_('Marchas', function (r) { return r.id === req.id; });
+  return true;
+}
+
+function subirGuion_(req, yo) {
+  soloDireccion_(yo);
+  const m = filas_('Marchas').filter(function (x) { return x.id === req.id; })[0];
+  if (!m) throw new Error('La marcha ya no existe');
+  const bytes = Utilities.base64Decode(req.datos);
+  if (bytes.length > MAX_BYTES) throw new Error('Archivo de más de 20 MB');
+  const blob = Utilities.newBlob(bytes, req.tipo || 'application/pdf', 'Guion - ' + m.titulo + (/\.\w+$/.exec(txt_(req.nombre)) || ['.pdf'])[0]);
+  const file = carpeta_().createFile(blob);
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  if (m.guionId) { try { DriveApp.getFileById(m.guionId).setTrashed(true); } catch (e) {} }
+  upsert_('Marchas', ['id'], { id: m.id, guionId: file.getId(), guionNombre: blob.getName(), actualizado: ahora_() });
+  return marchas_().filter(function (x) { return x.id === m.id; })[0];
+}
+
+function quitarGuion_(req, yo) {
+  soloDireccion_(yo);
+  const m = filas_('Marchas').filter(function (x) { return x.id === req.id; })[0];
+  if (!m) throw new Error('La marcha ya no existe');
+  if (m.guionId) { try { DriveApp.getFileById(m.guionId).setTrashed(true); } catch (e) {} }
+  upsert_('Marchas', ['id'], { id: m.id, guionId: '', guionNombre: '', actualizado: ahora_() });
+  return marchas_().filter(function (x) { return x.id === m.id; })[0];
 }
