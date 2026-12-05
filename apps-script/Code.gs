@@ -15,7 +15,7 @@ const CARPETA_PARTITURAS = 'Partituras AM Cautivo';
 const MAX_BYTES = 20 * 1024 * 1024;
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre'],
+  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
@@ -30,6 +30,8 @@ const DIRMUS = 'Dirección musical';
 const FUERA = [DIRMUS, 'Junta de gobierno', 'Banderín', 'Escoltas']; // fuera de instrumentación (Dirección musical ve todas las partituras)
 function sinInst_(v) { return FUERA.indexOf(v) >= 0; }
 const VOCES = FUERA.concat(VIENTO, PERC); // orden de todas las listas y documentos
+const TUTOR = 'Tutor de menor';    // fila de la hoja que no es componente: solo tutor de un menor
+const VOCES_VALIDAS = VOCES.concat([TUTOR]);
 const TODAS = 'Todas las voces';
 const GPERC = 'Percusión';
 const CARGOS = ['Componente', 'Presidente', 'Vicepresidente', 'Secretario/RRSS', 'Tesorero', 'Protocolo', 'Comunicación', 'Uniformidad', 'Instrumentos', 'Dirección Musical'];
@@ -79,8 +81,8 @@ function validaciones_() {
     const regla = SpreadsheetApp.newDataValidation().requireValueInList(valores, true).setAllowInvalid(false).build();
     sh.getRange(2, cab.indexOf(col) + 1, n, 1).setDataValidation(regla);
   };
-  lista('voz', VOCES);
-  lista('chaqueta', ['propiedad', 'cesion']);
+  lista('voz', VOCES_VALIDAS);
+  lista('chaqueta', ['propiedad', 'cesion', 'no']);
   lista('instrumento', ['propiedad', 'cesion', 'no']);
   lista('cornetaPistones', ['propiedad', 'cesion', 'no']);
   lista('mantolin', ['propiedad', 'cesion', 'no']);
@@ -133,6 +135,7 @@ const ACCIONES = {
   altas: { escribe: true, gestor: true, run: altas_ },
   baja: { escribe: true, gestor: true, run: baja_ },
   reabrirFicha: { escribe: true, gestor: true, run: reabrirFicha_ },
+  guardarTutor: { escribe: true, run: guardarTutor_ },
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
   gestores: { escribe: true, gestor: true, run: gestores_ }
 };
@@ -166,7 +169,7 @@ function quienSoy_(email) {
   const comps = componentes_();
   const fila = comps.filter(function (c) { return c.email === email; })[0];
   const comp = !!fila;
-  const tut = comps.filter(function (c) { return String(c.tutor || '').trim().toLowerCase() === email; }).map(function (c) { return c.email; });
+  const tut = filas_('Componentes').filter(function (c) { return String(c.tutor || '').trim().toLowerCase() === email; }).map(function (c) { return c.email; });
   const gest = email === propietario_() || filas_('Gestores').some(function (g) { return g.email === email; });
   const junta = comp && esJunta_(fila.cargo);
   return { email: email, gestor: gest, junta: junta, ver: gest || junta, componente: comp, tutelados: tut, acceso: gest || comp || tut.length > 0 };
@@ -176,9 +179,13 @@ function quienSoy_(email) {
 /* Lectura                                                              */
 /* ------------------------------------------------------------------ */
 /* La cuenta de la agrupación (propietaria) es solo gestora: nunca cuenta como componente. */
+/* Componentes de verdad: fuera quedan la cuenta de la agrupación y las filas que
+   son solo de tutores (voz «Tutor de menor», o sin voz y con algún menor a su cargo). */
 function componentes_() {
-  const banda = propietario_();
-  return filas_('Componentes').filter(function (c) { return c.email !== banda; });
+  const banda = propietario_(), todas = filas_('Componentes');
+  const tutores = {};
+  todas.forEach(function (c) { const t = String(c.tutor || '').trim().toLowerCase(); if (t) tutores[t] = true; });
+  return todas.filter(function (c) { return c.email !== banda && c.voz !== TUTOR && !(!c.voz && tutores[c.email]); });
 }
 
 function cargar_(req, yo) {
@@ -227,7 +234,7 @@ function vePartitura_(vozPartitura, vozComp) {
 /* ------------------------------------------------------------------ */
 /* Escritura                                                            */
 /* ------------------------------------------------------------------ */
-const CAMPOS_FICHA = ['tutorNombre', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'cornetaPistones', 'seriePistones', 'mantolin'];
+const CAMPOS_FICHA = ['nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'cornetaPistones', 'seriePistones', 'mantolin'];
 const PCN = ['propiedad', 'cesion', 'no'];
 
 /* Devuelve la lista de datos que faltan para dar la ficha por completa. */
@@ -242,17 +249,17 @@ function faltanEnFicha_(f) {
   if (!/^\d{4}$/.test(String(f.ingreso || '')) || Number(f.ingreso) < 1950 || Number(f.ingreso) > año) falta.push('año de ingreso');
   if (VOCES.indexOf(f.voz) < 0) falta.push('voz');
   if (f.tutor && !f.tutorNombre) falta.push('nombre del tutor');
-  if (['propiedad', 'cesion'].indexOf(f.chaqueta) < 0) falta.push('chaqueta');
-  if (!f.talla) falta.push('talla de chaqueta');
+  if (PCN.indexOf(f.chaqueta) < 0) falta.push('chaqueta');
+  else if (f.chaqueta !== 'no' && !f.talla) falta.push('talla de chaqueta');
   if (f.voz === 'Corneta') {
     if (PCN.indexOf(f.instrumento) < 0) falta.push('corneta Do/Re');
-    else if (f.instrumento !== 'no' && !f.nserie) falta.push('nº de serie de la corneta Do/Re');
+    else if (f.instrumento !== 'no' && !f.nserie) falta.push('marca, modelo y nº de serie de la corneta Do/Re');
     if (PCN.indexOf(f.cornetaPistones) < 0) falta.push('corneta de pistones');
-    else if (f.cornetaPistones !== 'no' && !f.seriePistones) falta.push('nº de serie de la corneta de pistones');
+    else if (f.cornetaPistones !== 'no' && !f.seriePistones) falta.push('marca, modelo y nº de serie de la corneta de pistones');
     if (PCN.indexOf(f.mantolin) < 0) falta.push('gala/mantolín');
   } else if (f.voz && !sinInst_(f.voz)) {
     if (['propiedad', 'cesion'].indexOf(f.instrumento) < 0) falta.push('instrumento');
-    else if (!f.nserie) falta.push('nº de serie del instrumento');
+    else if (!f.nserie) falta.push('marca, modelo y nº de serie del instrumento');
   }
   return falta;
 }
@@ -267,20 +274,23 @@ function guardarFicha_(req, yo) {
   const f = req.ficha || {};
   const fila = { email: email, actualizado: ahora_() };
   CAMPOS_FICHA.forEach(function (k) { fila[k] = txt_(f[k]); });
-  ['chaqueta'].forEach(function (k) { if (['propiedad', 'cesion', ''].indexOf(fila[k]) < 0) fila[k] = ''; });
+  ['chaqueta'].forEach(function (k) { if (PCN.concat(['']).indexOf(fila[k]) < 0) fila[k] = ''; });
+  if (fila.chaqueta === 'no') fila.talla = '';
   ['instrumento', 'cornetaPistones', 'mantolin'].forEach(function (k) { if (PCN.concat(['']).indexOf(fila[k]) < 0) fila[k] = ''; });
   if (fila.voz !== 'Corneta') { fila.cornetaPistones = ''; fila.seriePistones = ''; fila.mantolin = ''; }
   if (sinInst_(fila.voz)) { fila.instrumento = ''; fila.nserie = ''; }
   if (fila.instrumento === 'no') fila.nserie = '';
   if (fila.cornetaPistones === 'no') fila.seriePistones = '';
   if (!txt_(fila.nombre)) throw new Error('El nombre es obligatorio');
-  if (fila.voz && VOCES.indexOf(fila.voz) < 0) throw new Error('Voz no válida');
+  if (fila.voz && VOCES_VALIDAS.indexOf(fila.voz) < 0) throw new Error('Voz no válida');
+  if (fila.voz === TUTOR && !yo.gestor) throw new Error('Voz no válida');
   if (yo.gestor && f.tutor !== undefined) {
     const t = txt_(f.tutor).toLowerCase();
     if (t && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) throw new Error('El correo del tutor no es válido');
     fila.tutor = t;
   } else fila.tutor = prev ? (prev.tutor || '') : '';
-  if (!fila.tutor) fila.tutorNombre = '';
+  ['tutorNombre', 'tutorTelefono'].forEach(function (k) { fila[k] = yo.gestor && f[k] !== undefined ? txt_(f[k]) : (prev ? (prev[k] || '') : ''); });
+  if (!fila.tutor) { fila.tutorNombre = ''; fila.tutorTelefono = ''; }
   const falta = faltanEnFicha_(fila);
   if (!yo.gestor && falta.length) throw new Error('Faltan datos: ' + falta.join(', '));
   fila.alta = prev ? prev.alta : ahora_();
@@ -292,6 +302,17 @@ function guardarFicha_(req, yo) {
   else fila.cargo = prev && prev.cargo ? prev.cargo : 'Componente';
   upsert_('Componentes', ['email'], fila);
   return fila;
+}
+
+/* El tutor confirma sus datos (nombre y teléfono); se guardan en la fila de cada menor a su cargo. */
+function guardarTutor_(req, yo) {
+  const hijos = yo.tutelados || [];
+  if (!hijos.length) throw new Error('No tienes menores a tu cargo');
+  const nombre = txt_(req.nombre), tel = txt_(req.telefono);
+  if (!nombre) throw new Error('Escribe tu nombre y apellidos');
+  if (tel.replace(/\D/g, '').length < 9) throw new Error('Escribe un teléfono válido');
+  hijos.forEach(function (h) { upsert_('Componentes', ['email'], { email: h, tutorNombre: nombre, tutorTelefono: tel }); });
+  return true;
 }
 
 function reabrirFicha_(req) {
