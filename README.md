@@ -4,7 +4,7 @@ Aplicación web para la junta de gobierno y los componentes de la agrupación:
 
 - **Calendario** de ensayos y actuaciones. Cada componente confirma su asistencia o la rechaza indicando el motivo.
 - **Control de asistencia**: la junta pasa lista (presente, falta o justificada) y ve el porcentaje de asistencia de cada componente.
-- **Partituras por voz**, guardadas en Google Drive. Las de percusión pueden subirse para toda la sección. Fuera de instrumentación: Dirección musical (ve todas las partituras), Banderín y Escoltas (sin partituras); ninguno tiene instrumento.
+- **Partituras por voz**, guardadas en Google Drive. Las de percusión pueden subirse para toda la sección. Fuera de instrumentación: Dirección musical (ve todas las partituras), Junta de gobierno, Banderín y Escoltas (sin partituras); ninguno tiene instrumento.
 - **Ficha personal**: datos personales, año de ingreso, voz, chaqueta e instrumento (en propiedad o en cesión).
 - **Roles**: los gestores (junta de gobierno) programan, suben archivos, pasan lista y ven todas las fichas. Los componentes solo ven lo suyo.
 
