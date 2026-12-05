@@ -650,9 +650,11 @@ function fSitios(f){
  }
  if(f.tipo==='pie'){
   // Concierto de pie: filas rectas centradas; fila 1 la de delante (abajo, junto al director)
-  const fl=f.config.filas||[],n=fl.length,mx=Math.max(1,...fl),gx=76,gy=78,W=Math.max(700,mx*gx+200),cx=W/2,top=50,yF=top+(n-1)*gy,filasY=[];
+  const fl=f.config.filas||[],n=fl.length,mx=Math.max(1,...fl),gx=84,gy=80,k0=fl[0]||1,half=Math.max(350,mx*gx/2+100,(k0-1)*gx/2+2*gx+110),W=2*half,cx=W/2,top=50,yF=top+(n-1)*gy,filasY=[];
   fl.forEach((k,i)=>{const y=yF-i*gy,x0=cx-(k-1)*gx/2;filasY.push(y);for(let j=0;j<k;j++)out.push({id:`r${i}s${j}`,x:x0+j*gx,y,fila:i+1,pos:j+1,zona:'fila'})});
-  return {sitios:out,W,H:yF+110,cx,filasY,yF};
+  // Banderín: a la izquierda de la fila 1, dejando un hueco entre medias
+  out.push({id:'b0',x:cx-(k0-1)*gx/2-2*gx,y:yF,fila:1,pos:0,zona:'band'});
+  return {sitios:out,W,H:yF+20+Math.max(1,W/1150)*100,cx,filasY,yF};
  }
  // Calle: cabeza (lira · banderín · lira), dirección musical detrás y, después, la banda en filas y columnas
  const F=f.config.filas||1,C=f.config.columnas||1,cab=f.config.cabeza!==false,gx=Math.min(150,880/C),gy=78,W=Math.max(700,C*gx+120),x0=(W-(C-1)*gx)/2,cxx=W/2;
@@ -672,7 +674,7 @@ function fSvg(f,edit,evId){
  if(f.tipo==='concierto'&&nc)s+=`<text x="40" y="${top+pH+22}" class="fl">Cornetas (de pie)</text><rect x="20" y="${top+pH+4}" width="${W-40}" height="${gp+12}" rx="10" fill="none" stroke="#4b5563" stroke-dasharray="6 4"/>`;
  if(f.tipo==='concierto'){const b=sitios.filter(x=>x.zona==='band');if(b.length){const xs=b.map(x=>x.x),ys=b.map(x=>x.y);s+=`<text x="${(Math.min(...xs)+Math.max(...xs))/2}" y="${Math.max(...ys)+52*k}" text-anchor="middle" class="fl">Banderín y liras</text>`}}
  if(f.tipo==='concierto')s+=`<g opacity=".9"><rect x="${cx-34}" y="${cy-14}" width="68" height="26" rx="6" fill="none" stroke="#9ca3af" stroke-dasharray="4 3"/><text x="${cx}" y="${cy+4}" text-anchor="middle" class="fl">Director</text></g>`;
- else if(f.tipo==='pie')s+=`${filasY.map((y,i)=>`<text x="30" y="${y}" class="fl">F${i+1}</text>`).join('')}<g opacity=".9"><rect x="${cx-34}" y="${yF+44}" width="68" height="26" rx="6" fill="none" stroke="#9ca3af" stroke-dasharray="4 3"/><text x="${cx}" y="${yF+62}" text-anchor="middle" class="fl">Director</text></g><text x="${cx}" y="${yF+96}" text-anchor="middle" class="fl">▼ Frente (público) ▼</text>`;
+ else if(f.tipo==='pie')s+=`${filasY.map((y,i)=>`<text x="30" y="${y}" class="fl">F${i+1}</text>`).join('')}<g opacity=".9"><rect x="${cx-42*k}" y="${yF+46*k}" width="${84*k}" height="${28*k}" rx="6" fill="none" stroke="#9ca3af" stroke-dasharray="4 3"/><text x="${cx}" y="${yF+65*k}" text-anchor="middle" class="fl">Director</text></g><text x="${cx}" y="${yF+100*k}" text-anchor="middle" class="fl">▼ Frente (público) ▼</text>`;
  else s+=`<text x="${W/2}" y="40" text-anchor="middle" class="fl">▲ Sentido de la marcha ▲</text><line x1="${W/2-140}" y1="56" x2="${W/2+140}" y2="56" stroke="#374151"/>${cab?`<text x="40" y="${y0-12}" class="fl">Banda</text><line x1="20" y1="${y0-40}" x2="${W-20}" y2="${y0-40}" stroke="#4b5563"/>`:''}`;
  for(const st of sitios){
   const u=f.asig[st.id];
@@ -700,7 +702,7 @@ V.formacion=()=>{
  const colocados=new Set(Object.values(f.asig));
  if(evId){const c=cuenta({id:evId,...ev});h+=`<div class="tiles"><div class="tile"><b style="color:var(--ok)">${c.si}</b><span>Confirman</span></div><div class="tile"><b style="color:var(--ko)">${c.no}</b><span>No asistirán</span></div><div class="tile"><b style="color:var(--wa)">${c.pe}</b><span>Sin respuesta</span></div><div class="tile"><b>${colocados.size}</b><span>Colocados</span></div></div>`}
  const mio=Object.entries(f.asig).filter(([s,u])=>P().includes(u));
- if(mio.length&&!S.gestor){const st=fSitios(f).sitios;h+=`<div class="callout">${mio.map(([sid,u])=>{const x=st.find(z=>z.id===sid);const z=x?.zona;const txt=f.tipo==='pie'?`fila ${x?.fila}, puesto ${x?.pos}</b> (de pie; fila 1 la de delante, contando desde la izquierda)`:f.tipo!=='concierto'?(z==='cab'?`en cabeza, ${['a la izquierda del banderín','con el banderín','a la derecha del banderín'][x.pos-1]}</b>`:z==='cabx'?`en cabeza, a la izquierda de la lira</b>`:z==='dir'?`en cabeza, en la línea del banderín, a la derecha de la lira</b>`:`fila ${x?.fila}, puesto ${x?.pos}</b> (fila 1 la de delante, detrás de la cabeza)`):z==='perc'?`percusión, fila ${x?.fila}, puesto ${x?.pos}</b> (contando desde la izquierda, fila 1 la más cercana a la banda)`:z==='corn'?`fila de cornetas, puesto ${x?.pos}</b> (de pie, detrás del arco, contando desde la izquierda)`:z==='band'?`junto al banderín, en línea con la base del arco por el lado ${(f.config.bandera||{}).lado==='der'?'derecho':'izquierdo'}</b>`:`arco ${x?.fila}, puesto ${x?.pos}</b> (contando desde la izquierda, arco 1 el más cercano al director)`;return `${u===S.uid?'Tu sitio':'Sitio de '+esc(nomCorto(u))}: <b>${txt}`}).join('<br>')}</div>`}
+ if(mio.length&&!S.gestor){const st=fSitios(f).sitios;h+=`<div class="callout">${mio.map(([sid,u])=>{const x=st.find(z=>z.id===sid);const z=x?.zona;const txt=f.tipo==='pie'?(z==='band'?`banderín, a la izquierda de la fila 1</b>`:`fila ${x?.fila}, puesto ${x?.pos}</b> (de pie; fila 1 la de delante, contando desde la izquierda)`):f.tipo!=='concierto'?(z==='cab'?`en cabeza, ${['a la izquierda del banderín','con el banderín','a la derecha del banderín'][x.pos-1]}</b>`:z==='cabx'?`en cabeza, a la izquierda de la lira</b>`:z==='dir'?`en cabeza, en la línea del banderín, a la derecha de la lira</b>`:`fila ${x?.fila}, puesto ${x?.pos}</b> (fila 1 la de delante, detrás de la cabeza)`):z==='perc'?`percusión, fila ${x?.fila}, puesto ${x?.pos}</b> (contando desde la izquierda, fila 1 la más cercana a la banda)`:z==='corn'?`fila de cornetas, puesto ${x?.pos}</b> (de pie, detrás del arco, contando desde la izquierda)`:z==='band'?`junto al banderín, en línea con la base del arco por el lado ${(f.config.bandera||{}).lado==='der'?'derecho':'izquierdo'}</b>`:`arco ${x?.fila}, puesto ${x?.pos}</b> (contando desde la izquierda, arco 1 el más cercano al director)`;return `${u===S.uid?'Tu sitio':'Sitio de '+esc(nomCorto(u))}: <b>${txt}`}).join('<br>')}</div>`}
  h+=`<div class="pan"><div style="display:flex;justify-content:flex-end;margin:-6px 0 6px"><button class="btn sm" data-act="fzoom">${S.fZoom?'Ajustar a la pantalla':'Ampliar'}</button></div><div class="scroll"><div class="${S.fZoom?'fzoom':''}" style="${S.fZoom?'min-width:1100px':''}">${fSvg(f,S.gestor,evId)}</div></div>${fLeyenda(f)}${evId?'<p class="mut" style="font-size:13px;margin:6px 0 0">Tachado en rojo: no asistirá · Atenuado con «?»: sin respuesta.</p>':''}</div>`;
  if(S.gestor){
   const sel=S.fPick;
@@ -733,7 +735,7 @@ function fAuto(){
  const todos=fSitios(f).sitios;f.asig={};let falta=0;
  const disp=v=>mis().filter(m=>m.voz===v&&(!evId||(conv({id:evId,...S.ev[evId]},m.voz)&&resp(m.id,evId)?.e!=='no')));
  const colocar=(lista,sitios)=>{lista.slice(0,sitios.length).forEach((m,i)=>f.asig[sitios[i].id]=m.id);falta+=Math.max(0,lista.length-sitios.length)};
- if(f.tipo==='pie')colocar(gente,todos.slice().sort((a,b)=>a.fila-b.fila||a.pos-b.pos));
+ if(f.tipo==='pie'){const bs=todos.find(s=>s.zona==='band'),bd=disp('Banderín')[0];if(bs&&bd)f.asig[bs.id]=bd.id;colocar(gente,todos.filter(s=>s.zona!=='band').sort((a,b)=>a.fila-b.fila||a.pos-b.pos))}
  else if(f.tipo==='concierto'){
   const zona=z=>todos.filter(s=>s.zona===z);
   const arcos=zona('arco').sort((a,b)=>b.ang-a.ang||a.fila-b.fila),pcs=zona('perc').sort((a,b)=>a.fila-b.fila||a.pos-b.pos),cor=zona('corn'),ban=zona('band');
