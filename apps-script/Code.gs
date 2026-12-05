@@ -53,6 +53,7 @@ function configurar() {
   validaciones_();
   carpeta_();
   activadorListados_();
+  Logger.log('Activador de listados: ' + ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; }).length);
   Logger.log('Listo. Si es la primera vez: Implementar > Nueva implementación > Aplicación web. Si ya estaba implementado: Gestionar implementaciones > editar > Nueva versión.');
 }
 
@@ -524,15 +525,42 @@ function enviarListadosPendientes() {
     try {
       enviarListado_(e);
       props.setProperty('listado_' + e.id, ahoraISO_());
-    } catch (err) { Logger.log('No se pudo enviar el listado de ' + e.id + ': ' + err); }
+    } catch (err) {
+      Logger.log('No se pudo enviar el listado de ' + e.id + ': ' + err);
+      try { MailApp.sendEmail(propietario_(), 'No se pudo enviar el listado · ' + (e.titulo || 'Ensayo') + ' ' + e.fecha, explicarErrorCorreo_(err)); } catch (e2) {}
+      props.setProperty('listado_' + e.id, 'error');
+    }
   });
 }
 
 function enviarListadoAhora_(req) {
   const e = filas_('Eventos').filter(function (x) { return x.id === req.id; })[0];
   if (!e) throw new Error('El evento ya no existe');
-  const a = enviarListado_(e);
-  return a;
+  try {
+    return enviarListado_(e);
+  } catch (err) {
+    throw new Error(explicarErrorCorreo_(err));
+  }
+}
+
+function explicarErrorCorreo_(err) {
+  const m = String(err && err.message || err);
+  if (/permis|autoriz|authoriz|script\.send_mail|MailApp/i.test(m)) return 'Falta autorizar el envío de correos. En Apps Script elige la función «probarCorreo», pulsa Ejecutar y acepta los permisos; después publica una nueva versión. (Detalle: ' + m + ')';
+  if (/quota|límite|limit/i.test(m)) return 'Se ha alcanzado el límite diario de correos de Google. Inténtalo mañana. (Detalle: ' + m + ')';
+  return 'No se pudo enviar el listado: ' + m;
+}
+
+/* Ejecútala desde el editor (elige «probarCorreo» y pulsa Ejecutar):
+   pide los permisos de correo, comprueba el activador y envía un correo
+   de prueba con un PDF a la cuenta de la banda. El resultado sale en el registro. */
+function probarCorreo() {
+  activadorListados_();
+  const html = '<html><body style="font-family:Arial"><h1 style="font-size:18px">Prueba de listado · AM Cautivo</h1><table width="100%" style="border-collapse:collapse"><tr bgcolor="#e3f4e8"><td style="padding:6px">Asiste (verde)</td></tr><tr bgcolor="#f9dedc"><td style="padding:6px">No asiste (rojo)</td></tr></table></body></html>';
+  const pdf = Utilities.newBlob(html, 'text/html', 'prueba.html').getAs('application/pdf').setName('Prueba listado.pdf');
+  const dest = destinatariosDireccion_();
+  MailApp.sendEmail({ to: propietario_(), subject: 'Prueba de envío · AM Cautivo', htmlBody: '<p>Si recibes este correo con un PDF adjunto, el envío de listados funciona.</p><p>Los listados de los ensayos se enviarán a: <b>' + dest.join(', ') + '</b>.</p>', attachments: [pdf], name: 'AM Cautivo' });
+  const act = ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; }).length;
+  Logger.log('Correo de prueba enviado a ' + propietario_() + '. Listados para: ' + dest.join(', ') + '. Activadores de listado: ' + act + '. Correos que quedan hoy: ' + MailApp.getRemainingDailyQuota());
 }
 
 function destinatariosDireccion_() {

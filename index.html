@@ -60,10 +60,13 @@ main{max-width:1240px;margin:0 auto;padding:30px max(4vw,16px) 64px}
 .grid2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:24px;align-items:start}
 .pan{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:20px}
 .pan+.pan{margin-top:18px}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:24px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(8em,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:24px}
 .tile{background:var(--pan);padding:14px 16px}
 .tile b{display:block;font-family:"Cormorant Garamond",serif;font-size:38px;font-weight:600;line-height:1.05;color:var(--ice)}
 .tile span{font-size:14px;color:var(--mut)}
+.tbtn{border:0;text-align:left;cursor:pointer;color:inherit;font:inherit;width:100%}
+.tbtn:hover{background:var(--hi)}
+.tbtn.on{background:var(--line);box-shadow:inset 0 -3px 0 var(--ice)}
 .evrow{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 6px;border:0;border-bottom:1px solid var(--line);cursor:pointer;width:100%;text-align:left;background:none;color:inherit}
 .evrow:hover{background:var(--hi)}
 .dblock{border-radius:8px;text-align:center;padding:6px 0;line-height:1.1}
@@ -245,7 +248,7 @@ const conv=(e,voz)=>!Array.isArray(e.voces)||!e.voces.length||e.voces.includes(v
 const resp=(uid,ev)=>S.resp[uid]?.[ev];
 const vozOrd=v=>{if(v===TODAS)return -2;if(v===GPERC)return VIENTO.length-.5;const i=voces().indexOf(v);return i<0?999:i};
 const kb=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
-function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),3200)}
+function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),Math.min(12000,3200+String(t).length*45))}
 const errMsg=e=>e?.code==='solo_gestores'?'Solo la junta puede hacer esto.':e?.code==='sin_acceso'?'Tu correo no está dado de alta.':e?.code==='token'?'Tu sesión ha caducado. Vuelve a entrar.':e?.msg?String(e.msg).replace(/^Error:\s*/,''):'No se pudo guardar. Comprueba la conexión.';
 async function api(action,data={}){
  if(!token)throw {code:'token'};
@@ -466,9 +469,16 @@ V.asistencia=()=>{
  const rows=c.ids.map(u=>({u,voz:S.mi[u]?.voz||''})).sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)||nombre(a.u).localeCompare(nombre(b.u),'es'));
  const np=rows.filter(r=>mk[r.u]==='p').length,nf=rows.filter(r=>mk[r.u]==='f').length,nj=rows.filter(r=>mk[r.u]==='j').length;
  let h=`<div class="head"><div><h2>Asistencia</h2></div><div class="sp"></div><select class="flt" id="aev" aria-label="Evento" style="width:auto;max-width:100%">${[...all].reverse().map(x=>`<option value="${esc(x.id)}"${x.id===e.id?' selected':''}>${esc(fCorta(x.fecha))} · ${esc(x.titulo||TIPO[x.tipo])}</option>`).join('')}</select></div>`;
- h+=`<div class="tiles"><div class="tile"><b>${c.tot}</b><span>Convocados</span></div><div class="tile"><b style="color:var(--ok)">${c.si}</b><span>Confirman</span></div><div class="tile"><b style="color:var(--ko)">${c.no}</b><span>No asistirán</span></div><div class="tile"><b style="color:var(--wa)">${c.pe}</b><span>Sin respuesta</span></div><div class="tile"><b>${np}</b><span>Presentes</span></div><div class="tile"><b>${nf} / ${nj}</b><span>Faltas / justificadas</span></div>${e.tipo==='actuacion'?`<div class="tile"><b>${c.ids.filter(u=>resp(u,e.id)?.tr==='bus').length}</b><span>Necesitan bus</span></div>`:''}</div>`;
+ const FILT={'':u=>true,si:u=>resp(u,e.id)?.e==='si',no:u=>resp(u,e.id)?.e==='no',pe:u=>!resp(u,e.id),p:u=>mk[u]==='p',fj:u=>mk[u]==='f'||mk[u]==='j',bus:u=>resp(u,e.id)?.tr==='bus'};
+ if(!(S.asisFiltro in FILT))S.asisFiltro='';
+ const nbus=c.ids.filter(FILT.bus).length;
+ const tile=(k,num,txt,color)=>`<button class="tile tbtn${S.asisFiltro===k?' on':''}" data-act="afiltro" data-f="${k}" aria-pressed="${S.asisFiltro===k}"><b${color?` style="color:${color}"`:''}>${num}</b><span>${txt}</span></button>`;
+ h+=`<div class="tiles">${tile('',c.tot,'Convocados')}${tile('si',c.si,'Confirman','var(--ok)')}${tile('no',c.no,'No asistirán','var(--ko)')}${tile('pe',c.pe,'Sin respuesta','var(--wa)')}${tile('p',np,'Presentes')}${tile('fj',nf+' / '+nj,'Faltas / justificadas')}${e.tipo==='actuacion'?tile('bus',nbus,'Necesitan bus'):''}</div>`;
+ const filas=rows.filter(r=>FILT[S.asisFiltro](r.u));
+ const nomF={si:'confirman',no:'no asistirán',pe:'sin respuesta',p:'presentes',fj:'faltas o justificadas',bus:'necesitan bus'}[S.asisFiltro];
  h+=`<div class="pan"><div class="head" style="margin-bottom:8px"><h3>${esc(e.titulo||TIPO[e.tipo])} · ${esc(fLarga(e.fecha))}</h3><div class="sp"></div>${S.gestor?`${e.tipo==='actuacion'?'<button class="btn sm pri" data-act="xlsx">Resumen Excel</button>':''}<button class="btn sm" data-act="bulk-p">Confirmados → presentes</button><button class="btn sm" data-act="csv-asis">Exportar CSV</button>`:''}</div>`;
- h+=rows.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th>Respuesta</th><th>Control real</th></tr></thead><tbody>${rows.map(({u,voz})=>{const r=resp(u,e.id);const v=mk[u];return `<tr><td><b>${esc(nombre(u))}</b></td><td>${esc(voz||'—')}</td><td>${r?.e==='si'?`<span class="st si">✓ Asistirá</span>${r.tr?`<br><span class="mut" style="font-size:14px">${TR[r.tr]}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:''}`:r?.e==='no'?`<span class="st no">✕ No asistirá</span><br><span class="mut" style="font-size:14px">${esc(r.t||'')}${r.m?': '+esc(r.m):''}</span>`:'<span class="st pe">Sin respuesta</span>'}${S.gestor&&!pasado(e)?`<br><button class="lnk" style="color:var(--mut)" data-act="resp-por" data-u="${esc(u)}">${r?'Cambiar respuesta':'Registrar respuesta'}</button>`:''}</td><td>${S.gestor?`<span class="seg">${[['p','Presente'],['f','Falta'],['j','Justificada']].map(([k,t])=>`<button class="btn sm" data-act="mark" data-u="${esc(u)}" data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join('')}</span>`:`<span class="st ${v==='p'?'si':v==='f'?'no':v==='j'?'pe':'mut'}">${{p:'Presente',f:'Falta',j:'Justificada'}[v]||'Sin marcar'}</span>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay componentes convocados con ficha para este evento.</p>';
+ if(nomF)h+=`<div class="callout" style="display:flex;align-items:center;gap:10px;margin:0 0 12px">Mostrando solo: <b>${nomF}</b> (${filas.length})<span class="sp" style="flex:1"></span><button class="btn sm" data-act="afiltro" data-f="">Ver todos</button></div>`;
+ h+=filas.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th>Respuesta</th><th>Control real</th></tr></thead><tbody>${filas.map(({u,voz})=>{const r=resp(u,e.id);const v=mk[u];return `<tr><td><b>${esc(nombre(u))}</b></td><td>${esc(voz||'—')}</td><td>${r?.e==='si'?`<span class="st si">✓ Asistirá</span>${r.tr?`<br><span class="mut" style="font-size:14px">${TR[r.tr]}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:''}`:r?.e==='no'?`<span class="st no">✕ No asistirá</span><br><span class="mut" style="font-size:14px">${esc(r.t||'')}${r.m?': '+esc(r.m):''}</span>`:'<span class="st pe">Sin respuesta</span>'}${S.gestor&&!pasado(e)?`<br><button class="lnk" style="color:var(--mut)" data-act="resp-por" data-u="${esc(u)}">${r?'Cambiar respuesta':'Registrar respuesta'}</button>`:''}</td><td>${S.gestor?`<span class="seg">${[['p','Presente'],['f','Falta'],['j','Justificada']].map(([k,t])=>`<button class="btn sm" data-act="mark" data-u="${esc(u)}" data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join('')}</span>`:`<span class="st ${v==='p'?'si':v==='f'?'no':v==='j'?'pe':'mut'}">${{p:'Presente',f:'Falta',j:'Justificada'}[v]||'Sin marcar'}</span>`}</td></tr>`}).join('')}</tbody></table></div>`:`<p class="mut">${nomF?'Nadie en este grupo.':'No hay componentes convocados con ficha para este evento.'}</p>`;
  h+='</div>';
  const ms=mis().map(m=>({m,s:statsDe(m.id)})).filter(x=>x.s.t).sort((a,b)=>b.s.pct-a.s.pct);
  h+=`<div class="pan"><h3>Asistencia acumulada por componente</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Cuenta los eventos pasados en los que se ha pasado lista.</p>${ms.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th class="n">Presente</th><th class="n">Faltas</th><th class="n">Justif.</th><th>%</th></tr></thead><tbody>${ms.map(({m,s})=>`<tr><td>${esc(nombre(m.id))}</td><td>${esc(m.voz||'—')}</td><td class="n">${s.p}</td><td class="n">${s.f}</td><td class="n">${s.j}</td><td><div style="display:flex;gap:8px;align-items:center"><div class="meter" style="flex:1"><i style="width:${s.pct}%"></i></div><span class="n" style="width:3em">${s.pct}%</span></div></td></tr>`).join('')}</tbody></table></div>`:'<p class="mut">Aún no se ha pasado lista en ningún evento.</p>'}</div>`;
@@ -620,6 +630,7 @@ document.addEventListener('click',async ev=>{
  if(a==='listado'){if(!await ask('¿Enviar ahora el listado en PDF a Dirección Musical?','Enviar'))return;toast('Enviando listado…');enviar('enviarListado',{id}).then(r=>toast('Listado enviado a '+(r?.enviadoA||[]).join(', '))).catch(()=>{});return}
  if(a==='del-ev'){if(!await ask('¿Eliminar este evento?'))return;delete S.ev[id];render(true);enviar('borrarEvento',{id},'Evento eliminado').catch(()=>{});return}
  if(a==='ir-asis'){S.asisEv=id;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}
+ if(a==='afiltro'){S.asisFiltro=b.dataset.f;render(true);return}
  if(a==='mark'){const u=b.dataset.u,v=b.dataset.v;const m=(S.ctl[S.asisEv]=S.ctl[S.asisEv]||{});const nv=m[u]===v?'':v;if(nv)m[u]=nv;else delete m[u];render(true);enviar('marcar',{eventoId:S.asisEv,marcas:[{email:u,v:nv}]}).catch(()=>{});return}
  if(a==='bulk-p'){const e={id:S.asisEv,...S.ev[S.asisEv]};const m=(S.ctl[S.asisEv]=S.ctl[S.asisEv]||{});const marcas=[];for(const u of cuenta(e).ids)if(resp(u,e.id)?.e==='si'&&!m[u]){m[u]='p';marcas.push({email:u,v:'p'})}render(true);if(!marcas.length){toast('No hay confirmados sin marcar');return}enviar('marcar',{eventoId:e.id,marcas},marcas.length+' marcados como presentes').catch(()=>{});return}
  if(a==='ver-comp'){const m=S.mi[id]||{};const est=m.fichaCompleta?`Ficha completada el ${esc(m.fichaCompleta)}`:'Ficha pendiente de completar';if(!S.gestor){modal(`<h2>${esc(nombre(id))}</h2><p class="mut">${esc(muestraId(id))}${statsDe(id).t?' · asistencia '+statsDe(id).pct+'%':''} · ${est}</p>${fichaVer(m)}<p class="mut" style="font-size:14px">Vista de consulta. Solo los gestores pueden modificar fichas.</p>`);return}modal(`<h2>${esc(nombre(id))}</h2><p class="mut">${esc(muestraId(id))}${statsDe(id).t?' · asistencia '+statsDe(id).pct+'%':''} · ${est}</p>${fichaForm(m,'fg').replace('<form ','<form data-uid="'+esc(id)+'" ')}<div class="acts" style="border-top:1px solid var(--line);padding-top:14px">${m.fichaCompleta?`<button class="btn" data-act="reabrir" data-id="${esc(id)}">Permitir que la vuelva a editar</button>`:''}<button class="btn ko" data-act="baja" data-id="${esc(id)}">Dar de baja</button></div>`);ajustarFicha($('#fg'));return}
@@ -646,7 +657,7 @@ document.addEventListener('change',e=>{
  if(t.closest('form.ficha'))ajustarFicha(t.closest('form.ficha'));
  if(t.id==='pvoz'){S.partVoz=t.value;render(true)}
  if(t.id==='cvoz'){S.compVoz=t.value;render(true)}
- if(t.id==='aev'){S.asisEv=t.value;render(true)}
+ if(t.id==='aev'){S.asisEv=t.value;S.asisFiltro='';render(true)}
  if(t.id==='ufiles'){upFiles=[...t.files].map(f=>({f,voz:adivinaVoz(f.name)}));listaUp()}
  if(t.classList.contains('upv'))upFiles[+t.dataset.i].voz=t.value;
 });
@@ -708,7 +719,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(
 const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch{return 0}};
 function guardarToken(t){token=t;try{localStorage.setItem('amc_tk',t)}catch{}}
 function pantallaLogin(msg){
- S.loaded=false;$('#nav').innerHTML='';$('#who').innerHTML='';S.mi={};S.ev={};S.part={};S.resp={};S.ctl={};S.gestor=false;S.junta=false;S.ver=false;S.tut=[];close();if(location.hash)history.replaceState(null,'',location.pathname);
+ S.loaded=false;$('#nav').innerHTML='';$('#who').innerHTML='';S.mi={};S.ev={};S.part={};S.resp={};S.ctl={};S.gestor=false;S.junta=false;S.ver=false;S.tut=[];close();if(location.hash&&token===null&&msg)history.replaceState(null,'',location.pathname);
  $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con la cuenta de Google que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div><div id="inst" style="text-align:left;margin-top:18px">${bannerInstalar(false)}</div><p class="mut" style="font-size:13px;margin:18px 0 0"><a href="privacidad.html">Política de privacidad</a> · <a href="terminos.html">Condiciones de uso</a></p></div>`;
  if(window.google?.accounts?.id)google.accounts.id.renderButton($('#gbtn'),{theme:'filled_black',size:'large',shape:'pill',text:'signin_with',locale:'es'});
 }
