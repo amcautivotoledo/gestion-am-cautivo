@@ -97,7 +97,9 @@ function doGet() {
 function doPost(e) {
   try {
     const req = JSON.parse(e.postData.contents || '{}');
-    const email = verificar_(req.token);
+    if (req.action === 'pedirCodigo') return json_({ ok: true, data: pedirCodigo_(req) });
+    if (req.action === 'verificarCodigo') return json_({ ok: true, data: verificarCodigo_(req) });
+    const email = String(req.token || '').indexOf('amc_') === 0 ? verificarSesion_(req.token) : verificar_(req.token);
     const yo = quienSoy_(email);
     if (!yo.acceso || !email) return json_({ ok: false, error: 'sin_acceso' });
     const fn = ACCIONES[req.action];
@@ -118,6 +120,7 @@ function doPost(e) {
 
 const ACCIONES = {
   cargar: { run: cargar_ },
+  cerrarSesion: { run: cerrarSesion_ },
   guardarFicha: { escribe: true, run: guardarFicha_ },
   responder: { escribe: true, run: responderComo_ },
   responderPor: { escribe: true, gestor: true, run: responderPor_ },
@@ -555,6 +558,7 @@ function ordenVoz_(v) { const i = VOCES.indexOf(v); return i < 0 ? 999 : i; }
 
 /* Lo ejecuta un activador cada 5 minutos (lo crea «configurar»). */
 function enviarListadosPendientes() {
+  try { limpiezaDiaria_(); } catch (err) {}
   const ahora = new Date();
   const props = PropertiesService.getScriptProperties();
   filas_('Eventos').forEach(function (e) {
@@ -718,3 +722,89 @@ function activadorListados_() {
 
 function esc_(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function ahoraISO_() { return new Date().toISOString(); }
+
+/* ------------------------------------------------------------------ */
+/* Entrada con código por correo (para Hotmail, iCloud, Yahoo…)        */
+/* ------------------------------------------------------------------ */
+const SESION_DIAS = 90;            // la sesión caduca tras 90 días sin usar la app
+const CODIGO_MIN = 10;             // el código vale 10 minutos
+
+function hash_(t) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(t))).replace(/=+$/, '');
+}
+
+function pedirCodigo_(req) {
+  const email = String(req.email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Escribe un correo válido');
+  const cache = CacheService.getScriptCache();
+  const kEnv = 'env_' + hash_(email);
+  const enviados = Number(cache.get(kEnv) || 0);
+  if (enviados >= 3) throw new Error('Has pedido demasiados códigos. Espera una hora y vuelve a intentarlo.');
+  cache.put(kEnv, String(enviados + 1), 3600);
+  // Solo se envía si el correo está dado de alta; la respuesta es la misma en ambos casos.
+  if (quienSoy_(email).acceso) {
+    const codigo = String(100000 + parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 10), 16) % 900000);
+    cache.put('cod_' + hash_(email), JSON.stringify({ c: codigo, i: 0 }), CODIGO_MIN * 60);
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Tu código de acceso: ' + codigo + ' · AM Cautivo',
+      htmlBody: '<div style="font-family:Arial,sans-serif;max-width:420px"><p>Tu código para entrar en la app de la <b>Agrupación Musical Cautivo</b> es:</p>' +
+        '<p style="font-size:32px;letter-spacing:6px;font-weight:bold;background:#f1f1f1;padding:14px;text-align:center">' + codigo + '</p>' +
+        '<p>Vale ' + CODIGO_MIN + ' minutos. Si no lo has pedido tú, ignora este correo.</p><p style="color:#888">AM Cautivo · Toledo</p></div>',
+      name: 'AM Cautivo'
+    });
+  }
+  return true;
+}
+
+function verificarCodigo_(req) {
+  const email = String(req.email || '').trim().toLowerCase();
+  const cache = CacheService.getScriptCache();
+  const k = 'cod_' + hash_(email);
+  const v = cache.get(k);
+  if (!v) throw new Error('El código ha caducado o no es válido. Pide uno nuevo.');
+  const o = JSON.parse(v);
+  if (String(req.codigo || '').replace(/\D/g, '') !== o.c) {
+    o.i++;
+    if (o.i >= 5) { cache.remove(k); throw new Error('Demasiados intentos. Pide un código nuevo.'); }
+    cache.put(k, JSON.stringify(o), CODIGO_MIN * 60);
+    throw new Error('Código incorrecto. Revísalo e inténtalo de nuevo.');
+  }
+  cache.remove(k);
+  if (!quienSoy_(email).acceso) throw new Error('Este correo no está dado de alta.');
+  const tok = 'amc_' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  PropertiesService.getScriptProperties().setProperty('ses_' + hash_(tok), JSON.stringify({ e: email, x: Date.now() + SESION_DIAS * 864e5 }));
+  return { token: tok, email: email };
+}
+
+/* Valida una sesión de código y la renueva (como mucho una vez al día). */
+function verificarSesion_(tok) {
+  const props = PropertiesService.getScriptProperties();
+  const k = 'ses_' + hash_(tok);
+  const v = props.getProperty(k);
+  if (!v) throw new Error('token de sesión no válido');
+  const o = JSON.parse(v);
+  if (o.x < Date.now()) { props.deleteProperty(k); throw new Error('token de sesión caducado'); }
+  if (o.x - Date.now() < (SESION_DIAS - 1) * 864e5) { o.x = Date.now() + SESION_DIAS * 864e5; props.setProperty(k, JSON.stringify(o)); }
+  return o.e;
+}
+
+function cerrarSesion_(req) {
+  if (String(req.token || '').indexOf('amc_') === 0) PropertiesService.getScriptProperties().deleteProperty('ses_' + hash_(req.token));
+  return true;
+}
+
+/* Limpia sesiones caducadas y marcas antiguas de listados (una vez al día). */
+function limpiezaDiaria_() {
+  const props = PropertiesService.getScriptProperties();
+  const hoy = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd');
+  if (props.getProperty('limpieza') === hoy) return;
+  props.setProperty('limpieza', hoy);
+  const todas = props.getProperties(), ahora = Date.now();
+  Object.keys(todas).forEach(function (k) {
+    try {
+      if (k.indexOf('ses_') === 0 && JSON.parse(todas[k]).x < ahora) props.deleteProperty(k);
+      if (k.indexOf('listado_') === 0 && todas[k] !== 'error' && Date.parse(todas[k]) < ahora - 120 * 864e5) props.deleteProperty(k);
+    } catch (e) {}
+  });
+}

@@ -150,6 +150,9 @@ dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;color:var(--ice)}
 .inst{display:flex;align-items:center;gap:12px;position:relative}
 .inst .x{border:0;background:none;color:var(--mut);font-size:24px;cursor:pointer;width:36px;height:36px}
 .top{padding-top:max(22px,env(safe-area-inset-top))}
+.otp{margin-top:18px}
+.o-sep{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:13px;margin-bottom:12px}
+.o-sep::before,.o-sep::after{content:"";flex:1;border-top:1px solid var(--line)}
 .lnk{background:none;border:0;color:var(--ice);text-decoration:underline;cursor:pointer;padding:0;font-size:14px}
 .login{max-width:440px;margin:6vh auto;text-align:center;background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:36px 26px}
 .login img{width:150px;height:auto;margin-bottom:14px}
@@ -626,6 +629,8 @@ document.addEventListener('click',async ev=>{
  if(a==='close'){close();return}
  if(a==='ask-ok'||a==='ask-no'){close();askRes&&askRes(a==='ask-ok');askRes=null;return}
  if(a==='salir'){salir();return}
+ if(a==='otp-abrir'){$('#otp2').hidden=true;$('#otp1').hidden=false;$('#otp-em').focus();return}
+ if(a==='otp-otro'){$('#otp2').hidden=true;$('#otp1').hidden=false;$('#otp-em').value=otpEmail;$('#otp-em').focus();return}
  if(a==='instalar'){instalar();return}
  if(a==='no-instalar'){try{localStorage.setItem('amc_noinst','1')}catch{}render(true);return}
  if(a==='ev'){ev.stopPropagation();openEv(id);return}
@@ -679,6 +684,12 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',async e=>{
  e.preventDefault();const f=e.target;
+ if(f.id==='otp1'){const em=$('#otp-em').value.trim().toLowerCase();const btn=f.querySelector('button');btn.disabled=true;btn.textContent='Enviando…';
+  try{await apiPub('pedirCodigo',{email:em});otpEmail=em;$('#otp1').hidden=true;$('#otp2').hidden=false;$('#otp-msg').textContent=`Si ${em} está dado de alta, te acabamos de enviar un código. Revisa también la carpeta de correo no deseado.`;$('#otp-c').value='';$('#otp-c').focus()}
+  catch(err){toast(err.msg||'No se pudo enviar el código')}finally{btn.disabled=false;btn.textContent='Enviarme el código'}return}
+ if(f.id==='otp2'){const c=$('#otp-c').value.replace(/\D/g,'');const btn=f.querySelector('button');btn.disabled=true;
+  try{const r=await apiPub('verificarCodigo',{email:otpEmail,codigo:c});guardarToken(r.token);$('#main').innerHTML='<p class="mut">Cargando la agrupación…</p>';cargar()}
+  catch(err){toast(err.msg||'Código incorrecto');btn.disabled=false}return}
  if(f.classList.contains('sif')){const id=f.dataset.id,u=f.dataset.para||S.uid,k=f.dataset.k,ev=S.ev[id];const tr=f.querySelector(`input[name="si-${k}-tr"]:checked`)?.value;const acEl=$(`#si-${k}-ac`),ac=(acEl?.value||'').trim();if(!tr){toast('Indica si va en el bus de la banda o por sus medios');return}if(esMenor(u,ev.fecha)&&!ac){toast('Indica el nombre del acompañante');acEl&&acEl.focus();return}
   (S.resp[u]=S.resp[u]||{})[id]={e:'si',tr,ac};close();render(true);enviar('responder',{eventoId:id,e:'si',tr,ac,para:u},u===S.uid?'Asistencia confirmada':'Asistencia de '+nomCorto(u)+' confirmada').catch(()=>{});return}
  if(f.classList.contains('nof')){const id=f.dataset.id,u=f.dataset.para||S.uid,k=f.dataset.k,t=$(`#nomot-${k}`).value,m=$(`#notxt-${k}`).value.trim();if(!t){toast('Elige el motivo de la ausencia');$(`#nomot-${k}`).focus();return}if(!m){toast('Explica brevemente el motivo');$(`#notxt-${k}`).focus();return}
@@ -732,29 +743,37 @@ window.addEventListener('appinstalled',()=>{instEv=null;toast('App instalada');i
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
 /* ---------- acceso con Google ---------- */
+const esSesion=t=>/^amc_/.test(t||''); // sesión de código por correo
+async function apiPub(action,data){let j;try{const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...data})});j=JSON.parse(await r.text())}catch{throw {msg:'No se pudo conectar. Comprueba tu conexión.'}}if(!j.ok)throw {msg:String(j.detalle||'Error').replace(/^Error:\s*/,'')};return j.data}
+let otpEmail='';
 const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch{return 0}};
 function guardarToken(t){token=t;try{localStorage.setItem('amc_tk',t)}catch{}}
 function pantallaLogin(msg){
  S.loaded=false;$('#nav').innerHTML='';$('#who').innerHTML='';S.mi={};S.ev={};S.part={};S.resp={};S.ctl={};S.gestor=false;S.junta=false;S.ver=false;S.tut=[];close();if(location.hash&&token===null&&msg)history.replaceState(null,'',location.pathname);
- $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con la cuenta de Google que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div><div id="inst" style="text-align:left;margin-top:18px">${bannerInstalar(false)}</div><p class="mut" style="font-size:13px;margin:18px 0 0"><a href="privacidad.html">Política de privacidad</a> · <a href="terminos.html">Condiciones de uso</a></p></div>`;
+ $('#main').innerHTML=`<div class="login"><img src="escudo.png" alt="Escudo de la Agrupación Musical Cautivo"><h2>Bienvenido</h2><p class="mut">${msg?esc(msg):'Entra con el correo que diste a la junta para ver el calendario, confirmar asistencia y descargar tus partituras.'}</p><div id="gbtn"></div>
+ <div class="otp"><div class="o-sep"><span>o bien</span></div><button class="btn" data-act="otp-abrir" style="width:100%">Entrar con un código por correo</button><p class="mut" style="font-size:13px;margin:6px 0 0">Para correos de Hotmail, Outlook, iCloud, Yahoo…</p>
+ <form id="otp1" hidden style="text-align:left;margin-top:14px"><label for="otp-em">Tu correo (el que diste a la junta)</label><input type="email" id="otp-em" required autocomplete="email" inputmode="email"><div class="acts"><button class="btn pri" style="width:100%">Enviarme el código</button></div></form>
+ <form id="otp2" hidden style="text-align:left;margin-top:14px"><p class="mut" style="margin:0 0 10px;font-size:14px" id="otp-msg"></p><label for="otp-c">Código de 6 cifras</label><input type="text" id="otp-c" required inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" style="font-size:22px;letter-spacing:6px;text-align:center"><div class="acts"><button class="btn pri" style="width:100%">Entrar</button></div><p style="margin:8px 0 0;font-size:14px"><button type="button" class="lnk" data-act="otp-otro">Usar otro correo o pedir otro código</button></p></form></div>
+ <div id="inst" style="text-align:left;margin-top:18px">${bannerInstalar(false)}</div><p class="mut" style="font-size:13px;margin:18px 0 0"><a href="privacidad.html">Política de privacidad</a> · <a href="terminos.html">Condiciones de uso</a></p></div>`;
  if(window.google?.accounts?.id)google.accounts.id.renderButton($('#gbtn'),{theme:'filled_black',size:'large',shape:'pill',text:'signin_with',locale:'es'});
 }
 function relogin(){token=null;try{localStorage.removeItem('amc_tk')}catch{};pantallaLogin('Tu sesión ha caducado. Vuelve a entrar.');try{google.accounts.id.prompt()}catch{}}
 function sinAcceso(){
  const em=(()=>{try{return JSON.parse(atob(token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).email}catch{return ''}})();
  token=null;try{localStorage.removeItem('amc_tk');google.accounts.id.disableAutoSelect()}catch{}
- pantallaLogin(`La cuenta ${em||'con la que has entrado'} no está dada de alta. Pide a la junta que te den de alta con ese correo, o entra con otra cuenta.`);
+ pantallaLogin(`La cuenta ${em||otpEmail||'con la que has entrado'} no está dada de alta. Pide a la junta que te den de alta con ese correo, o entra con otra cuenta.`);
 }
-function salir(){token=null;try{localStorage.removeItem('amc_tk');google.accounts.id.disableAutoSelect()}catch{};S.mi={};S.ev={};S.part={};pantallaLogin()}
+function salir(){if(esSesion(token)){const t=token;fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:t,action:'cerrarSesion'})}).catch(()=>{})}token=null;try{localStorage.removeItem('amc_tk');google.accounts.id.disableAutoSelect()}catch{};S.mi={};S.ev={};S.part={};pantallaLogin()}
 function iniciar(){
  if(!CFG.CLIENT_ID||/PEGA/.test(CFG.CLIENT_ID)||!CFG.API_URL||/PEGA/.test(CFG.API_URL)){$('#main').innerHTML='<div class="empty"><h3>Falta configurar la app</h3><p>Rellena CLIENT_ID y API_URL en el archivo config.js (ver README).</p></div>';return}
- google.accounts.id.initialize({client_id:CFG.CLIENT_ID,callback:r=>{guardarToken(r.credential);$('#main').innerHTML='<p class="mut">Cargando la agrupación…</p>';cargar()},auto_select:true,cancel_on_tap_outside:false,use_fedcm_for_prompt:true});
+ const g=window.google?.accounts?.id;
+ if(g)g.initialize({client_id:CFG.CLIENT_ID,callback:r=>{guardarToken(r.credential);$('#main').innerHTML='<p class="mut">Cargando la agrupación…</p>';cargar()},auto_select:true,cancel_on_tap_outside:false,use_fedcm_for_prompt:true});
  let t=null;try{t=localStorage.getItem('amc_tk')}catch{}
- if(t&&jwtExp(t)>Date.now()+60000){token=t;cargar()}else{pantallaLogin();google.accounts.id.prompt()}
+ if(t&&(esSesion(t)||jwtExp(t)>Date.now()+60000)){token=t;cargar()}else{pantallaLogin();if(g)try{g.prompt()}catch{}}
 }
-setInterval(()=>{if(token&&S.loaded&&!document.hidden&&!S.dirty&&!$('#ov').classList.contains('on')){if(jwtExp(token)<Date.now()+60000){try{google.accounts.id.prompt()}catch{}}else cargar()}},90000);
+setInterval(()=>{if(token&&S.loaded&&!document.hidden&&!S.dirty&&!$('#ov').classList.contains('on')){if(!esSesion(token)&&jwtExp(token)<Date.now()+60000){try{google.accounts.id.prompt()}catch{}}else cargar()}},90000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&S.loaded&&!S.dirty)cargar()});
-(function esperar(n=0){if(window.google?.accounts?.id)iniciar();else if(n<80)setTimeout(()=>esperar(n+1),150);else $('#main').innerHTML='<div class="empty">No se pudo cargar el acceso de Google. Comprueba tu conexión y recarga.</div>'})();
+(function esperar(n=0){if(window.google?.accounts?.id)iniciar();else if(n<80)setTimeout(()=>esperar(n+1),150);else iniciar()})(); // sin Google, sigue funcionando la entrada con código
 
 }
 </script>

@@ -18,7 +18,7 @@ Todos los datos se guardan en una **hoja de cálculo de Google** de la cuenta `a
 | Servidor y datos | Hoja de cálculo de Google + Apps Script | `apps-script/Code.gs` |
 | Partituras | Carpeta «Partituras AM Cautivo» en Google Drive | — |
 
-Para entrar se usa la cuenta de Google de cada persona. Solo pueden entrar los correos dados de alta en la pestaña **Componentes** o en **Gestores**. La cuenta propietaria de la hoja es siempre gestora.
+Para entrar se usa la cuenta de Google de cada persona o, para cualquier otro correo (Hotmail, iCloud, Yahoo…), un código de 6 cifras que se envía por correo. La sesión dura 90 días y se renueva sola cada vez que se usa la app. Solo pueden entrar los correos dados de alta en la pestaña **Componentes** o en **Gestores**. La cuenta propietaria de la hoja es siempre gestora.
 
 ## Puesta en marcha (una sola vez, unos 20 minutos)
 
