@@ -125,6 +125,7 @@ function doPost(e) {
     }
   } catch (err) {
     const m = String(err && err.message || err);
+    if (m.indexOf('token') < 0) { try { anotarError_(req0(e), m); } catch (e3) {} }
     return json_({ ok: false, error: m.indexOf('token') >= 0 ? 'token' : 'error', detalle: m });
   }
 }
@@ -153,6 +154,8 @@ const ACCIONES = {
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
   archivo: { run: archivo_ },
   abrirSaldo: { escribe: true, gestor: true, run: abrirSaldo_ },
+  copiaAhora: { escribe: true, gestor: true, run: function () { copiaSeguridad_(); return estadoCopias_(); } },
+  comprobarAhora: { gestor: true, run: function () { comprobacion_(true); return estadoCopias_(); } },
   guardarMarcha: { escribe: true, run: guardarMarcha_ },
   borrarMarcha: { escribe: true, run: borrarMarcha_ },
   subirGuion: { escribe: true, run: subirGuion_ },
@@ -240,7 +243,8 @@ function cargar_(req, yo) {
     marchas: yo.ver ? marchas_() : [],
     registros: yo.ver ? registros_() : [],
     solicitudes: yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
-    hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : ''
+    hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
+    copias: yo.gestor ? estadoCopias_() : null
   };
 }
 
@@ -606,6 +610,7 @@ function ordenVoz_(v) { const i = VOCES.indexOf(v); return i < 0 ? 999 : i; }
 /* Lo ejecuta un activador cada 5 minutos (lo crea «configurar»). */
 function enviarListadosPendientes() {
   try { limpiezaDiaria_(); } catch (err) {}
+  try { tareasNocturnas_(); } catch (err) { Logger.log('Tareas nocturnas: ' + err); }
   try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
   const ahora = new Date();
   const props = PropertiesService.getScriptProperties();
@@ -1287,3 +1292,172 @@ function abrirSaldo_(req, yo) {
   upsert_('Registros', ['id'], { id: prev.id, datos: JSON.stringify(d), actualizado: ahora_() });
   return registros_().filter(function (r) { return r.id === prev.id; })[0];
 }
+
+/* ------------------------------------------------------------------ */
+/* Copia de seguridad diaria (02:50) y comprobación automática (03:00) */
+/* ------------------------------------------------------------------ */
+/* Las lanza el activador de cada 5 minutos («enviarListadosPendientes»).
+   - Copia completa de la hoja de cálculo en «Copias de seguridad AM Cautivo/Hoja de cálculo»
+     (se guardan las de los últimos 30 días y la del día 1 de cada mes durante un año).
+   - Copia de cada partitura, guion y documento de la junta en «…/Archivos» (solo los nuevos;
+     aunque se borre el original, la copia se queda).
+   - A las 03:00 se comprueba que todo esté bien; si algo falla, se avisa por correo a la
+     cuenta de la agrupación explicando cómo arreglarlo. */
+const CARPETA_COPIAS = 'Copias de seguridad AM Cautivo';
+const HORA_COPIA = '02:50', HORA_COMPROBACION = '03:00';
+
+function req0(e) { try { return JSON.parse(e.postData.contents || '{}').action || ''; } catch (x) { return ''; } }
+
+function anotarError_(accion, m) {
+  const props = PropertiesService.getScriptProperties();
+  let l = []; try { l = JSON.parse(props.getProperty('err_log') || '[]'); } catch (e) {}
+  l.push({ f: ahora_(), a: accion, m: String(m).slice(0, 300) });
+  props.setProperty('err_log', JSON.stringify(l.slice(-30)));
+}
+
+function hoyMadrid_() { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'); }
+function horaMadrid_() { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'HH:mm'); }
+
+function subcarpeta_(padre, nombre) { const it = padre.getFoldersByName(nombre); return it.hasNext() ? it.next() : padre.createFolder(nombre); }
+function carpetaCopias_() { const it = DriveApp.getFoldersByName(CARPETA_COPIAS); return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_COPIAS); }
+
+function tareasNocturnas_() {
+  const props = PropertiesService.getScriptProperties(), hoy = hoyMadrid_(), h = horaMadrid_();
+  if (h >= HORA_COPIA && props.getProperty('bk_dia') !== hoy) { copiaSeguridad_(); return; }
+  if (h >= HORA_COMPROBACION && props.getProperty('chk_dia') !== hoy) { comprobacion_(false); return; }
+  if (props.getProperty('bk_pend') === '1' && (h < '07:00' || h > '23:00')) espejarArchivos_(Date.now() + 4 * 60000);
+}
+
+function copiaSeguridad_() {
+  const props = PropertiesService.getScriptProperties(), hoy = hoyMadrid_();
+  props.setProperty('bk_dia', hoy);
+  try {
+    const ss = SpreadsheetApp.getActive(), raiz = carpetaCopias_(), dest = subcarpeta_(raiz, 'Hoja de cálculo');
+    const filas = {};
+    ss.getSheets().forEach(function (s) { filas[s.getName()] = s.getLastRow(); });
+    const nombre = 'Copia AM Cautivo ' + Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd HH-mm');
+    const copia = DriveApp.getFileById(ss.getId()).makeCopy(nombre, dest);
+    // Estado de invitaciones y accesos (no está en la hoja)
+    const extra = {}, todas = props.getProperties();
+    Object.keys(todas).forEach(function (k) { if (/^(inv_|acc_|listado_)/.test(k)) extra[k] = todas[k]; });
+    dest.createFile(nombre + ' - estado.json', JSON.stringify(extra), 'application/json');
+    props.setProperty('bk_ultima', JSON.stringify({ f: ahora_(), id: copia.getId(), url: copia.getUrl(), filas: filas }));
+    props.deleteProperty('bk_error');
+    limpiarCopias_(dest);
+    props.setProperty('bk_pend', '1');
+    espejarArchivos_(Date.now() + 3 * 60000);
+  } catch (err) {
+    props.setProperty('bk_error', JSON.stringify({ f: ahora_(), m: String(err && err.message || err) }));
+    throw err;
+  }
+}
+
+/* Se quedan las copias de los últimos 30 días y la del día 1 de cada mes durante 12 meses. */
+function limpiarCopias_(dest) {
+  const ahora = Date.now(), it = dest.getFiles();
+  while (it.hasNext()) {
+    const f = it.next(), m = /(\d{4})-(\d{2})-(\d{2})/.exec(f.getName());
+    if (!m) continue;
+    const dias = (ahora - new Date(+m[1], +m[2] - 1, +m[3]).getTime()) / 864e5;
+    if ((dias > 30 && m[3] !== '01') || dias > 370) f.setTrashed(true);
+  }
+}
+
+/* Copia los archivos nuevos (partituras, guiones y documentos de la junta) a la carpeta de copias. */
+function espejarArchivos_(limite) {
+  const props = PropertiesService.getScriptProperties(), raiz = subcarpeta_(carpetaCopias_(), 'Archivos');
+  let pendiente = false, n = 0;
+  [carpeta_(), carpetaJunta_()].some(function (orig) {
+    const dest = subcarpeta_(raiz, orig.getName()), hechos = {};
+    const ya = dest.getFiles();
+    while (ya.hasNext()) { const d = ya.next().getDescription(); if (d) hechos[d] = 1; }
+    const it = orig.getFiles();
+    while (it.hasNext()) {
+      if (Date.now() > limite) { pendiente = true; return true; }
+      const f = it.next(), id = f.getId();
+      if (hechos[id]) continue;
+      f.makeCopy(f.getName(), dest).setDescription(id);   // la descripción guarda el archivo original
+      n++;
+    }
+    return false;
+  });
+  props.setProperty('bk_pend', pendiente ? '1' : '');
+  if (!pendiente) props.setProperty('bk_arch_ok', ahora_());
+  return n;
+}
+
+function problema_(l, que, como) { l.push({ que: que, como: como }); }
+
+function comprobacion_(manual) {
+  const props = PropertiesService.getScriptProperties(), hoy = hoyMadrid_(), p = [], avisos = [];
+  if (!manual) props.setProperty('chk_dia', hoy);
+  const ss = SpreadsheetApp.getActive();
+  // 1. Copia de seguridad de hoy
+  let bk = null; try { bk = JSON.parse(props.getProperty('bk_ultima') || 'null'); } catch (e) {}
+  const bkErr = props.getProperty('bk_error');
+  if (bkErr) problema_(p, 'La copia de seguridad de esta noche ha fallado (' + JSON.parse(bkErr).m + ').',
+    'Abre la hoja «Gestión AM Cautivo» → Extensiones → Apps Script, elige la función «copiaSeguridadAhora» y pulsa Ejecutar. Si pide permisos, acéptalos y después publica una nueva versión (Implementar → Gestionar implementaciones → lápiz → Nueva versión).');
+  else if (!bk || bk.f.slice(0, 10) !== hoy) problema_(p, 'Hoy no se ha hecho la copia de seguridad.',
+    'Comprueba en Apps Script → Activadores que existe el activador «enviarListadosPendientes» cada 5 minutos. Si no está, ejecuta la función «configurar». Después ejecuta «copiaSeguridadAhora».');
+  else {
+    try {
+      const c = SpreadsheetApp.openById(bk.id), faltan = [];
+      Object.keys(bk.filas || {}).forEach(function (n) { const s = c.getSheetByName(n); if (!s || s.getLastRow() < bk.filas[n]) faltan.push(n); });
+      if (faltan.length) problema_(p, 'La copia de seguridad de hoy está incompleta (pestañas: ' + faltan.join(', ') + ').', 'Ejecuta «copiaSeguridadAhora» en Apps Script para hacer una copia nueva. Si se repite, revisa el espacio libre de Google Drive.');
+    } catch (err) { problema_(p, 'No se puede abrir la copia de seguridad de hoy (' + err + ').', 'Comprueba que no se ha borrado la carpeta «' + CARPETA_COPIAS + '» de Google Drive y ejecuta «copiaSeguridadAhora».'); }
+  }
+  if (props.getProperty('bk_pend') === '1') avisos.push({ que: 'Todavía se están copiando partituras y documentos a la carpeta de copias.', como: 'No hace falta hacer nada: se termina solo durante la noche. Si sigue así varios días, avisa.' });
+  // 2. Pestañas y columnas
+  Object.keys(HOJAS).forEach(function (n) {
+    const s = ss.getSheetByName(n);
+    if (!s) { if (n !== 'Marchas' && n !== 'Registros') problema_(p, 'Falta la pestaña «' + n + '» en la hoja de cálculo.', 'Si se ha borrado por error, recupérala desde la última copia de seguridad (carpeta «' + CARPETA_COPIAS + '»). Si no, ejecuta «configurar» en Apps Script para crearla vacía.'); return; }
+    const cab = cabecera_(s), faltan = HOJAS[n].filter(function (k) { return cab.indexOf(k) < 0; });
+    if (faltan.length) problema_(p, 'En la pestaña «' + n + '» faltan columnas: ' + faltan.join(', ') + '.', 'No cambies los títulos de la fila 1. Ejecuta «configurar» en Apps Script para volver a crearlas (los datos borrados se pueden recuperar de la última copia de seguridad).');
+  });
+  // 3. Carpetas de Drive
+  [CARPETA_PARTITURAS, CARPETA_JUNTA].forEach(function (n) { if (!DriveApp.getFoldersByName(n).hasNext()) avisos.push({ que: 'No existe la carpeta «' + n + '» en Google Drive.', como: 'Si no se ha subido nada todavía es normal. Si existía, búscala en la papelera de Drive y restáurala.' }); });
+  // 4. Activador
+  if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; }))
+    problema_(p, 'No está activo el activador automático (listados de ensayo, copias y comprobaciones).', 'En Apps Script ejecuta la función «configurar»: vuelve a crear el activador.');
+  // 5. Correo
+  const cuota = MailApp.getRemainingDailyQuota();
+  if (cuota < 20) avisos.push({ que: 'Quedan solo ' + cuota + ' correos para hoy.', como: 'Evita mandar invitaciones hoy; el cupo se renueva cada 24 horas.' });
+  // 6. Errores de la app desde la última comprobación
+  let errs = []; try { errs = JSON.parse(props.getProperty('err_log') || '[]'); } catch (e) {}
+  const graves = errs.filter(function (x) { return !/Escribe|Elige|ya está|Solo |no está dado de alta|demasiados códigos|caducado|no es válido|Ya hay una|ya no existe|Falta la obra|Falta el|más de 20 MB/i.test(x.m); });
+  if (graves.length) {
+    const permisos = graves.some(function (x) { return /permis|autoriz|authoriz/i.test(x.m); }), pest = graves.some(function (x) { return /Falta la pestaña|Faltan columnas/.test(x.m); });
+    problema_(p, 'La app ha dado ' + graves.length + ' error' + (graves.length === 1 ? '' : 'es') + ' a los usuarios: ' + graves.slice(-5).map(function (x) { return '«' + x.m + '» (' + x.f + (x.a ? ', ' + x.a : '') + ')'; }).join('; ') + '.',
+      permisos ? 'Faltan permisos de Google: en Apps Script ejecuta «probarCorreo» y «autorizarInvitaciones», acepta los permisos y publica una nueva versión.' :
+      pest ? 'Ejecuta «configurar» en Apps Script.' : 'Abre Apps Script → Ejecuciones para ver el detalle. Si no sabes qué hacer, copia el error y pásaselo a quien mantiene la app.');
+  }
+  props.setProperty('err_log', '[]');
+  // 7. Listados de ensayo que no se pudieron enviar
+  const todas = props.getProperties(), fallos = Object.keys(todas).filter(function (k) { return k.indexOf('listado_') === 0 && todas[k] === 'error' && !props.getProperty('chk_vista_' + k); });
+  if (fallos.length) { problema_(p, 'No se pudo enviar el listado de ' + fallos.length + ' ensayo' + (fallos.length === 1 ? '' : 's') + ' a Dirección musical.', 'En Apps Script ejecuta «probarCorreo» y acepta los permisos. Puedes reenviarlo desde la app: Asistencia → el ensayo → «Enviar listado».'); fallos.forEach(function (k) { props.setProperty('chk_vista_' + k, '1'); }); }
+  // 8. Datos de componentes
+  const vistos = {}, dup = [], mal = [];
+  filas_('Componentes').forEach(function (r) { const m = r.email; if (!m) return; if (vistos[m]) dup.push(m); vistos[m] = 1; if (m.indexOf('sin-correo') !== 0 && !correoValido_(m)) mal.push(m); });
+  if (dup.length) avisos.push({ que: 'Hay correos repetidos en Componentes: ' + dup.join(', ') + '.', como: 'Deja una sola fila por persona en la pestaña Componentes de la hoja.' });
+  if (mal.length) avisos.push({ que: 'Hay correos mal escritos en Componentes: ' + mal.join(', ') + '.', como: 'Corrígelos en la pestaña Componentes: esas personas no pueden entrar.' });
+  const res = { f: ahora_(), ok: !p.length, problemas: p, avisos: avisos };
+  props.setProperty('chk_ultima', JSON.stringify(res));
+  if (p.length) {
+    const html = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;max-width:600px"><p>La comprobación automática de esta noche ha encontrado <b>' + p.length + ' problema' + (p.length === 1 ? '' : 's') + '</b> en la app de la agrupación:</p>' +
+      p.map(function (x, i) { return '<div style="border-left:4px solid #ef4444;padding:8px 14px;margin:14px 0;background:#fafafa"><p style="margin:0 0 6px"><b>' + (i + 1) + '. El programa ha sufrido un error de este tipo:</b> ' + esc_(x.que) + '</p><p style="margin:0"><b>Tienes que solucionarlo así:</b> ' + esc_(x.como) + '</p></div>'; }).join('') +
+      (avisos.length ? '<p style="margin-top:20px"><b>Avisos (no urgentes):</b></p><ul>' + avisos.map(function (x) { return '<li>' + esc_(x.que) + ' ' + esc_(x.como) + '</li>'; }).join('') + '</ul>' : '') +
+      '<p style="color:#888">Comprobación del ' + res.f + '. También puedes verla en la app: Ajustes → Copias de seguridad.</p></div>';
+    try { MailApp.sendEmail({ to: propietario_(), subject: '⚠ App AM Cautivo: ' + p.length + ' problema' + (p.length === 1 ? '' : 's') + ' en la comprobación nocturna', htmlBody: html, name: 'AM Cautivo' }); } catch (e) { Logger.log('No se pudo avisar: ' + e); }
+  }
+  return res;
+}
+
+function estadoCopias_() {
+  const props = PropertiesService.getScriptProperties(), j = function (k) { try { return JSON.parse(props.getProperty(k) || 'null'); } catch (e) { return null; } };
+  let url = ''; try { const it = DriveApp.getFoldersByName(CARPETA_COPIAS); if (it.hasNext()) url = it.next().getUrl(); } catch (e) {}
+  return { ultima: j('bk_ultima'), error: j('bk_error'), comprobacion: j('chk_ultima'), archivosPendientes: props.getProperty('bk_pend') === '1', archivosOk: props.getProperty('bk_arch_ok') || '', carpeta: url };
+}
+
+/* Para ejecutar a mano desde el editor. */
+function copiaSeguridadAhora() { copiaSeguridad_(); Logger.log(JSON.stringify(estadoCopias_())); }
+function comprobarAhora() { Logger.log(JSON.stringify(comprobacion_(true))); }
