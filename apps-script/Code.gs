@@ -146,7 +146,7 @@ function propietario_() {
 }
 
 function quienSoy_(email) {
-  const comps = filas_('Componentes');
+  const comps = componentes_();
   const fila = comps.filter(function (c) { return c.email === email; })[0];
   const comp = !!fila;
   const tut = comps.filter(function (c) { return String(c.tutor || '').trim().toLowerCase() === email; }).map(function (c) { return c.email; });
@@ -158,9 +158,15 @@ function quienSoy_(email) {
 /* ------------------------------------------------------------------ */
 /* Lectura                                                              */
 /* ------------------------------------------------------------------ */
+/* La cuenta de la agrupación (propietaria) es solo gestora: nunca cuenta como componente. */
+function componentes_() {
+  const banda = propietario_();
+  return filas_('Componentes').filter(function (c) { return c.email !== banda; });
+}
+
 function cargar_(req, yo) {
   asignarIdsSinCorreo_();
-  const comps = filas_('Componentes');
+  const comps = componentes_();
   const personas = (yo.componente ? [yo.email] : []).concat(yo.tutelados || []);
   const susVoces = comps.filter(function (c) { return personas.indexOf(c.email) >= 0; }).map(function (c) { return c.voz; });
   const cfg = {};
@@ -236,6 +242,7 @@ function faltanEnFicha_(f) {
 
 function guardarFicha_(req, yo) {
   const email = String(req.email || yo.email).toLowerCase();
+  if (email === propietario_()) throw new Error('La cuenta de la agrupación no tiene ficha de componente');
   if (email !== yo.email && !yo.gestor && (yo.tutelados || []).indexOf(email) < 0) throw new Error('Solo puedes editar tu ficha o la de las personas a tu cargo');
   const prev = filas_('Componentes').filter(function (c) { return c.email === email; })[0];
   if (!prev && !yo.gestor) throw new Error('No estás dado de alta');
@@ -408,7 +415,7 @@ function altas_(req) {
   const nuevos = [];
   (req.emails || []).forEach(function (raw) {
     const email = String(raw).trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) return;
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email === propietario_() || existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) return;
     nuevos.push(email);
     upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', tutor: tutorAlta, alta: ahora_(), actualizado: ahora_() });
   });
@@ -578,7 +585,7 @@ function destinatariosDireccion_() {
 }
 
 function enviarListado_(e) {
-  const comps = filas_('Componentes');
+  const comps = componentes_();
   const resp = {};
   filas_('Respuestas').forEach(function (r) { if (r.eventoId === e.id) resp[r.email] = r; });
   const voces = e.voces ? e.voces.split('|') : [];

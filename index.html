@@ -277,7 +277,9 @@ function aplicar(d){
  if(!d.yo.gestor&&d.yo.componente===false&&!(d.yo.tutelados||[]).length){sinAcceso();return}
  S.uid=d.yo.email;S.gestor=!!d.yo.gestor;S.junta=!!d.yo.junta;S.esComp=d.yo.componente!==false;S.tut=d.yo.tutelados||[];S.ver=S.gestor||S.junta;S.prop=!!d.yo.propietario;S.cfg=d.cfg||{};S.hoja=/^https:\/\//.test(d.hoja||'')?d.hoja:'';S.gest=(d.gestores||[]).map(g=>typeof g==='string'?{email:g,origen:'lista'}:g);
  S.ev={};for(const e of d.eventos||[])S.ev[e.id]=e;
- S.mi={};for(const m of d.miembros||[])if(m.email)S.mi[m.email]=m;
+ S.banda=(S.gest.find(g=>g.origen==='propietario')||{}).email||(S.prop?S.uid:'');
+ S.mi={};for(const m of d.miembros||[])if(m.email&&m.email!==S.banda)S.mi[m.email]=m; // la cuenta de la agrupación no es componente
+ if(S.prop){S.esComp=false}
  S.resp={};for(const r of d.respuestas||[])(S.resp[r.email]=S.resp[r.email]||{})[r.eventoId]={e:r.e,t:r.t,m:r.m,tr:r.tr,ac:r.ac};
  S.ctl={};for(const a of d.asistencia||[])if(a.v)(S.ctl[a.eventoId]=S.ctl[a.eventoId]||{})[a.email]=a.v;
  S.part={};for(const p of d.partituras||[])S.part[p.id]={...p,bytes:+p.bytes||0};
@@ -300,11 +302,12 @@ function applyCfg(){
 
 /* ---------- nav ---------- */
 function nav(){
- const list=pendientes().length?[['mi-ficha','Completa tu ficha']]:S.gestor?VIEWS_G:S.junta?VIEWS_J:VIEWS_C.filter(v=>!(sinPart()&&v[0]==='partituras'));
+ const sinFicha=!S.esComp&&!(S.tut||[]).filter(u=>S.mi[u]).length;
+ const list=pendientes().length?[['mi-ficha','Completa tu ficha']]:S.gestor?VIEWS_G.filter(v=>!(sinFicha&&v[0]==='mi-ficha')):S.junta?VIEWS_J:VIEWS_C.filter(v=>!(sinPart()&&v[0]==='partituras'));
  if(!list.some(v=>v[0]===S.view))S.view='inicio';
  $('#nav').innerHTML=list.map(([k,t])=>`<a href="#${k}"${k===S.view?' aria-current="page"':''}>${k==='mi-ficha'&&!S.esComp?'Fichas':k==='partituras'&&!S.ver&&P().length>1?'Partituras':t}</a>`).join('');
  const m=S.mi[S.uid];
- $('#who').innerHTML=`<b>${esc(m?.nombre?nombre(S.uid):S.uid)}</b><span class="role">${esc([esJunta(cargoDe(S.uid))?cargoDe(S.uid):'',S.gestor?'Gestor':''].filter(Boolean).join(' · ')||(S.esComp?'Componente':'Tutor'))}</span>${miVoz()?' · '+esc(miVoz()):''} · <button class="lnk" data-act="salir">Salir</button>`;
+ $('#who').innerHTML=`<b>${esc(m?.nombre?nombre(S.uid):S.uid)}</b><span class="role">${S.prop?'Cuenta de la agrupación · Gestor':esc([esJunta(cargoDe(S.uid))?cargoDe(S.uid):'',S.gestor?'Gestor':''].filter(Boolean).join(' · ')||(S.esComp?'Componente':'Tutor'))}</span>${miVoz()?' · '+esc(miVoz()):''} · <button class="lnk" data-act="salir">Salir</button>`;
 }
 
 /* ---------- shared bits ---------- */
@@ -330,7 +333,7 @@ const V={};
 V.inicio=()=>{
  const fut=evs().filter(e=>!pasado(e));
  const m=S.mi[S.uid]||{};
- let h=`<div class="head"><div><h2>Hola${m.nombre?', '+esc(m.nombre):''}</h2><p class="mut" style="margin:4px 0 0">${esc(fLarga(dkey(new Date())))}</p></div><div class="sp"></div>${S.gestor?'<button class="btn pri" data-act="nuevo-ev">Nuevo ensayo o actuación</button>':''}</div>`;
+ let h=`<div class="head"><div><h2>${S.prop?'Cuenta de la agrupación':'Hola'+(m.nombre?', '+esc(m.nombre):'')}</h2><p class="mut" style="margin:4px 0 0">${esc(fLarga(dkey(new Date())))}</p></div><div class="sp"></div>${S.gestor?'<button class="btn pri" data-act="nuevo-ev">Nuevo ensayo o actuación</button>':''}</div>`;
  h+=bannerInstalar(true);
  if(S.esComp&&(!m.nombre||!m.voz))h+=`<div class="callout"><b>Completa tu ficha.</b> Indica tu nombre y tu voz para recibir las convocatorias y ver tus partituras. <a href="#mi-ficha">Ir a mi ficha</a></div>`;
  if(S.ver){
@@ -351,7 +354,7 @@ V.inicio=()=>{
  }
  const st=statsDe(S.uid);
  const np=Object.values(S.part).filter(p=>verPart(p)).length;
- if(P().length>1||(P().length===1&&P()[0]!==S.uid))h+=`<div class="pan"><h3>Asistencia</h3>${P().map(u=>{const s=statsDe(u);return `<div class="file"><span class="nm"><b>${esc(nombre(u))}</b> <span class="mut">· ${esc(S.mi[u]?.voz||'')}</span></span><span>${s.t?s.pct+'% · '+s.p+' de '+s.t:'<span class="mut">sin registros</span>'}</span></div>`}).join('')}</div>`;else h+=`<div class="pan"><h3>Tu asistencia</h3>${st.t?`<p style="margin:8px 0 6px"><b style="font-family:'Cormorant Garamond',serif;font-size:40px;font-weight:600;color:var(--ice)">${st.pct}%</b> <span class="mut">· ${st.p} de ${st.t} convocatorias</span></p><div class="meter"><i style="width:${st.pct}%"></i></div><p class="mut" style="font-size:14px">${st.f} faltas · ${st.j} justificadas</p>`:'<p class="mut">Aún no hay asistencias registradas.</p>'}</div>`;
+ if(P().length>1||(P().length===1&&P()[0]!==S.uid))h+=`<div class="pan"><h3>Asistencia</h3>${P().map(u=>{const s=statsDe(u);return `<div class="file"><span class="nm"><b>${esc(nombre(u))}</b> <span class="mut">· ${esc(S.mi[u]?.voz||'')}</span></span><span>${s.t?s.pct+'% · '+s.p+' de '+s.t:'<span class="mut">sin registros</span>'}</span></div>`}).join('')}</div>`;else if(S.esComp)h+=`<div class="pan"><h3>Tu asistencia</h3>${st.t?`<p style="margin:8px 0 6px"><b style="font-family:'Cormorant Garamond',serif;font-size:40px;font-weight:600;color:var(--ice)">${st.pct}%</b> <span class="mut">· ${st.p} de ${st.t} convocatorias</span></p><div class="meter"><i style="width:${st.pct}%"></i></div><p class="mut" style="font-size:14px">${st.f} faltas · ${st.j} justificadas</p>`:'<p class="mut">Aún no hay asistencias registradas.</p>'}</div>`;
  const fam=P().length>1||(P().length===1&&P()[0]!==S.uid);
  h+=`${sinPart()?'':`<div class="pan"><h3>${S.ver||fam?'Partituras':'Partituras de tu voz'}</h3><p style="margin:6px 0 10px">${np} archivo${np===1?'':'s'} disponible${np===1?'':'s'}${!S.ver&&!fam&&miVoz()?' para '+esc(miVoz()):''}.</p><a class="btn" href="#partituras">Ver partituras</a></div>`}</div></div>`;
  return h;
