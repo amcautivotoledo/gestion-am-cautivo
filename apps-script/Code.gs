@@ -945,8 +945,8 @@ function mensajeInv_(r) {
     '<div style="border:1px solid #e5e7eb;border-top:0;padding:22px;border-radius:0 0 10px 10px">' +
     p('Hola' + (nom ? ' ' + esc_(nom) : '') + ':') +
     (tutor
-      ? p('La agrupación estrena su aplicación de gestión. Como tutor/a de <b>' + esc_(hijos) + '</b>, desde ella podrás ver el calendario de ensayos y actuaciones, confirmar su asistencia, consultar sus partituras y su sitio en cada formación, y mantener sus datos al día.' + (r.componente ? ' También tendrás acceso a todo lo tuyo como componente.' : ''))
-      : p('La agrupación estrena su aplicación de gestión. Desde ella podrás ver el calendario de ensayos y actuaciones y confirmar tu asistencia, descargar las partituras de tu voz, ver tu sitio en cada formación y mantener tus datos al día.')) +
+      ? p('La agrupación estrena su aplicación de gestión. Como tutor/a de <b>' + esc_(hijos) + '</b>, desde ella podrás ver el calendario de ensayos, calendario de actuaciones y confirmar su asistencia, consultar sus partituras y su sitio en cada formación, y mantener sus datos al día.' + (r.componente ? ' También tendrás acceso a todo lo tuyo como componente.' : ''))
+      : p('La agrupación estrena su aplicación de gestión. Desde ella podrás ver el calendario de ensayos, calendario de actuaciones y confirmar tu asistencia, descargar las partituras de tu voz, ver tu sitio en cada formación y mantener tus datos al día.')) +
     '<p style="text-align:center;margin:22px 0"><a href="' + URL_APP + '" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:bold;display:inline-block">Entrar en la app</a></p>' +
     h('Cómo entrar') +
     p('Entra siempre con este correo: <b>' + esc_(r.email) + '</b>. Por seguridad, la app solo deja pasar a los correos dados de alta por la agrupación.') +
@@ -962,7 +962,7 @@ function mensajeInv_(r) {
         '<b>iPhone:</b> abre el enlace con Safari, toca el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio».']) +
     p('Así tendrás el escudo de la agrupación entre tus aplicaciones. La sesión se queda abierta; solo tendrás que volver a entrar si pasas 90 días sin usarla.') +
     p('Si tienes cualquier problema para entrar, responde a este correo.') +
-    p('Un saludo,<br><b>Agrupación Musical Cautivo</b>') +
+    p('Un saludo,<br><b>Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial') +
     '</div></div>';
   return { asunto: asunto, html: html };
 }
