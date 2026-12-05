@@ -600,7 +600,7 @@ const b64=f=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(S
 /* ---------- formación (concierto en arcos y calle en filas) ---------- */
 const COLV={'Dirección musical':'#f3f4f6','Junta de gobierno':'#6b7280','Banderín':'#d4af37','Escoltas':'#a8a29e','Trompeta 1º':'#22b8d8','Trompeta 2º':'#f06bc0','Trompeta 3º':'#f2c94c','Corneta':'#ef4444','Trombón':'#f07a2a','Trombón de pistones':'#f5a35c','Bombardino':'#9b6bff','Bombardino en Sib':'#c4a7ff','Tuba':'#22c55e','Tuba en Sib':'#86efac','Trompa en Fa':'#c8a165','Lira':'#e2e8f0','Platillos':'#94a3b8','Caja':'#fb7185','Tambor':'#be123c','Bombo':'#7f1d1d'};
 const colVoz=v=>COLV[v]||'#9ca3af';
-const BASES={base_concierto:{id:'base_concierto',tipo:'concierto',config:{filas:[11,14,17,20],perc:[10,10]},asig:{}},base_calle:{id:'base_calle',tipo:'calle',config:{filas:10,columnas:5},asig:{}}};
+const BASES={base_concierto:{id:'base_concierto',tipo:'concierto',config:{filas:[11,14,17,20],cornetas:6,perc:[9,9],bandera:{n:3,lado:'der'}},asig:{}},base_calle:{id:'base_calle',tipo:'calle',config:{filas:10,columnas:5},asig:{}}};
 const fId=()=>S.fSel||'base_concierto';
 function fGet(id){const f=(S.form||{})[id];if(f)return f;return BASES[id]?JSON.parse(JSON.stringify(BASES[id])):null}
 function fActual(){if(S.fEd&&S.fEd.id===fId())return S.fEd;return fGet(fId())}
@@ -609,24 +609,30 @@ function fInfo(u,f){const m=S.mi[u];if(m)return {n:m.nombre||nombre(u),a:m.apell
 function fSitios(f){
  const out=[];
  if(f.tipo==='concierto'){
-  // Arcos para el viento (fila 1 la más cercana al director) y, detrás, filas rectas de percusión
-  const filas=f.config.filas||[],perc=f.config.perc||[],n=filas.length,np=perc.length;
-  const W=1200,cx=600,r0=n>4?170:200,dr=n>1?Math.min(100,(560-r0)/(n-1)):100,Rmax=r0+(n-1)*dr,gp=84,top=40,pH=np?np*gp+20:0;
-  const cy=top+pH+70+Rmax,H=Math.round(cy+Rmax*.28+60);
-  perc.forEach((k,i)=>{const gx=Math.min(105,1000/Math.max(1,k)),x0=cx-(k-1)*gx/2,y=top+30+(np-1-i)*gp;for(let j=0;j<k;j++)out.push({id:`p${i}s${j}`,x:x0+j*gx,y,fila:i+1,pos:j+1,perc:true})});
-  filas.forEach((k,i)=>{const R=r0+i*dr;for(let j=0;j<k;j++){const a=(196-(j+.5)*212/k)*Math.PI/180;out.push({id:`r${i}s${j}`,x:cx+R*Math.cos(a),y:cy-R*Math.sin(a),fila:i+1,pos:j+1,ang:a})}});
-  return {sitios:out,W,H,cx,cy,top,np,gp};
+  // De delante a atrás: arcos de viento (fila 1 junto al director), fila de cornetas de pie y filas rectas de percusión.
+  // El banderín y las liras van a ras del arco exterior, en un extremo.
+  const c=f.config,filas=c.filas||[],perc=c.perc||[],nc=c.cornetas||0,bd=c.bandera||{n:0,lado:'der'},n=filas.length,np=perc.length;
+  const W=1200,cx=600,r0=n>4?170:200,dr=n>1?Math.min(100,(560-r0)/(n-1)):100,Rmax=r0+(n-1)*dr,gp=84,top=40,pH=np?np*gp+20:0,cH=nc?gp+20:0;
+  const cy=top+pH+cH+70+Rmax;
+  const kExt=filas[n-1]||10,paso=212/kExt;let yMax=cy+Rmax*.28;
+  perc.forEach((k,i)=>{const gx=Math.min(105,1000/Math.max(1,k)),x0=cx-(k-1)*gx/2,y=top+30+(np-1-i)*gp;for(let j=0;j<k;j++)out.push({id:`p${i}s${j}`,x:x0+j*gx,y,fila:i+1,pos:j+1,zona:'perc'})});
+  if(nc){const gx=Math.min(105,1000/nc),x0=cx-(nc-1)*gx/2,y=top+pH+38;for(let j=0;j<nc;j++)out.push({id:`c${j}`,x:x0+j*gx,y,fila:1,pos:j+1,zona:'corn'})}
+  filas.forEach((k,i)=>{const R=r0+i*dr;for(let j=0;j<k;j++){const a=(196-(j+.5)*212/k)*Math.PI/180;out.push({id:`r${i}s${j}`,x:cx+R*Math.cos(a),y:cy-R*Math.sin(a),fila:i+1,pos:j+1,ang:a,zona:'arco'})}});
+  for(let j=0;j<(bd.n||0);j++){const g=bd.lado==='izq'?196+(j+.5)*paso:-16-(j+.5)*paso,a=g*Math.PI/180,y=cy-Rmax*Math.sin(a);yMax=Math.max(yMax,y);out.push({id:`b${j}`,x:cx+Rmax*Math.cos(a),y,fila:1,pos:j+1,zona:'band'})}
+  return {sitios:out,W,H:Math.round(yMax+60),cx,cy,top,np,gp,pH,nc};
  }
  const F=f.config.filas||1,C=f.config.columnas||1,gx=Math.min(150,880/C),gy=78,W=Math.max(600,C*gx+120),x0=(W-(C-1)*gx)/2;
  for(let i=0;i<F;i++)for(let j=0;j<C;j++)out.push({id:`f${i}c${j}`,x:x0+j*gx,y:110+i*gy,fila:i+1,pos:j+1});
  return {sitios:out,W,H:110+F*gy+10};
 }
 function fSvg(f,edit,evId){
- const {sitios,W,H,cx,cy,top,np,gp}=fSitios(f);
+ const {sitios,W,H,cx,cy,top,np,gp,pH,nc}=fSitios(f);
  const sel=S.fPick;
  const icono=(x,y,col,op)=>`<g opacity="${op}"><circle cx="${x}" cy="${y-13}" r="9.5" fill="${col}"/><path d="M${x-15} ${y+12}c0-12 6.5-17 15-17s15 5 15 17z" fill="${col}"/></g>`;
  let s=`<svg viewBox="0 0 ${W} ${H}" class="fsvg" role="img" aria-label="Formación">`;
  if(f.tipo==='concierto'&&np)s+=`<text x="40" y="${top+18}" class="fl">Percusión</text><rect x="20" y="${top}" width="${W-40}" height="${np*gp+20}" rx="10" fill="none" stroke="#272A30"/>`;
+ if(f.tipo==='concierto'&&nc)s+=`<text x="40" y="${top+pH+22}" class="fl">Cornetas (de pie)</text><rect x="20" y="${top+pH+4}" width="${W-40}" height="${gp+12}" rx="10" fill="none" stroke="#272A30" stroke-dasharray="6 4"/>`;
+ if(f.tipo==='concierto'){const b=sitios.filter(x=>x.zona==='band');if(b.length){const xs=b.map(x=>x.x),ys=b.map(x=>x.y);s+=`<text x="${(Math.min(...xs)+Math.max(...xs))/2}" y="${Math.max(...ys)+52}" text-anchor="middle" class="fl">Banderín y liras</text>`}}
  if(f.tipo==='concierto')s+=`<g opacity=".9"><rect x="${cx-34}" y="${cy-14}" width="68" height="26" rx="6" fill="none" stroke="#9ca3af" stroke-dasharray="4 3"/><text x="${cx}" y="${cy+4}" text-anchor="middle" class="fl">Director</text></g>`;
  else s+=`<text x="${W/2}" y="40" text-anchor="middle" class="fl">▲ Sentido de la marcha ▲</text><line x1="${W/2-140}" y1="56" x2="${W/2+140}" y2="56" stroke="#374151"/>`;
  for(const st of sitios){
@@ -655,11 +661,11 @@ V.formacion=()=>{
  const colocados=new Set(Object.values(f.asig));
  if(evId){const c=cuenta({id:evId,...ev});h+=`<div class="tiles"><div class="tile"><b style="color:var(--ok)">${c.si}</b><span>Confirman</span></div><div class="tile"><b style="color:var(--ko)">${c.no}</b><span>No asistirán</span></div><div class="tile"><b style="color:var(--wa)">${c.pe}</b><span>Sin respuesta</span></div><div class="tile"><b>${colocados.size}</b><span>Colocados</span></div></div>`}
  const mio=Object.entries(f.asig).filter(([s,u])=>P().includes(u));
- if(mio.length&&!S.gestor){const st=fSitios(f).sitios;h+=`<div class="callout">${mio.map(([sid,u])=>{const x=st.find(z=>z.id===sid);return `${u===S.uid?'Tu sitio':'Sitio de '+esc(nomCorto(u))}: <b>${x?.perc?'percusión, ':''}fila ${x?.fila}, puesto ${x?.pos}</b>${f.tipo==='concierto'?(x?.perc?' (contando desde la izquierda, fila 1 la más cercana a la banda)':' (contando desde la izquierda, fila 1 la más cercana al director)'):' (fila 1 la de delante)'}`}).join('<br>')}</div>`}
+ if(mio.length&&!S.gestor){const st=fSitios(f).sitios;h+=`<div class="callout">${mio.map(([sid,u])=>{const x=st.find(z=>z.id===sid);const z=x?.zona;const txt=f.tipo!=='concierto'?`fila ${x?.fila}, puesto ${x?.pos}</b> (fila 1 la de delante)`:z==='perc'?`percusión, fila ${x?.fila}, puesto ${x?.pos}</b> (contando desde la izquierda, fila 1 la más cercana a la banda)`:z==='corn'?`fila de cornetas, puesto ${x?.pos}</b> (de pie, detrás del arco, contando desde la izquierda)`:z==='band'?`junto al banderín, en el extremo ${(f.config.bandera||{}).lado==='izq'?'izquierdo':'derecho'} del arco</b>`:`arco ${x?.fila}, puesto ${x?.pos}</b> (contando desde la izquierda, arco 1 el más cercano al director)`;return `${u===S.uid?'Tu sitio':'Sitio de '+esc(nomCorto(u))}: <b>${txt}`}).join('<br>')}</div>`}
  h+=`<div class="pan"><div class="scroll"><div style="min-width:640px">${fSvg(f,S.gestor,evId)}</div></div>${fLeyenda(f)}${evId?'<p class="mut" style="font-size:13px;margin:6px 0 0">Tachado en rojo: no asistirá · Atenuado con «?»: sin respuesta.</p>':''}</div>`;
  if(S.gestor){
   const sel=S.fPick;
-  const cfg=f.tipo==='concierto'?`<div class="frow">${f.config.filas.map((n,i)=>`<span class="fcfg">Arco ${i+1}: <button class="btn sm" data-act="fcfg" data-o="menos" data-i="${i}" aria-label="Quitar plaza">−</button> <b>${n}</b> <button class="btn sm" data-act="fcfg" data-o="mas" data-i="${i}" aria-label="Añadir plaza">+</button></span>`).join('')}<button class="btn sm" data-act="fcfg" data-o="fila+">Añadir arco</button>${f.config.filas.length>1?'<button class="btn sm" data-act="fcfg" data-o="fila-">Quitar último arco</button>':''}</div><p class="mut" style="font-size:13px;margin:12px 0 0">Percusión (detrás)</p><div class="frow">${(f.config.perc||[]).map((n,i)=>`<span class="fcfg">Fila ${i+1}: <button class="btn sm" data-act="fcfg" data-o="pmenos" data-i="${i}" aria-label="Quitar plaza">−</button> <b>${n}</b> <button class="btn sm" data-act="fcfg" data-o="pmas" data-i="${i}" aria-label="Añadir plaza">+</button></span>`).join('')}${(f.config.perc||[]).length<3?'<button class="btn sm" data-act="fcfg" data-o="pfila+">Añadir fila</button>':''}${(f.config.perc||[]).length?'<button class="btn sm" data-act="fcfg" data-o="pfila-">Quitar fila</button>':''}</div>`:`<div class="frow"><span class="fcfg">Filas: <button class="btn sm" data-act="fcfg" data-o="F-">−</button> <b>${f.config.filas}</b> <button class="btn sm" data-act="fcfg" data-o="F+">+</button></span><span class="fcfg">Columnas: <button class="btn sm" data-act="fcfg" data-o="C-">−</button> <b>${f.config.columnas}</b> <button class="btn sm" data-act="fcfg" data-o="C+">+</button></span></div>`;
+  const cfg=f.tipo==='concierto'?`<div class="frow">${f.config.filas.map((n,i)=>`<span class="fcfg">Arco ${i+1}: <button class="btn sm" data-act="fcfg" data-o="menos" data-i="${i}" aria-label="Quitar plaza">−</button> <b>${n}</b> <button class="btn sm" data-act="fcfg" data-o="mas" data-i="${i}" aria-label="Añadir plaza">+</button></span>`).join('')}<button class="btn sm" data-act="fcfg" data-o="fila+">Añadir arco</button>${f.config.filas.length>1?'<button class="btn sm" data-act="fcfg" data-o="fila-">Quitar último arco</button>':''}</div><p class="mut" style="font-size:13px;margin:12px 0 0">Cornetas de pie (detrás del arco)</p><div class="frow"><span class="fcfg">Plazas: <button class="btn sm" data-act="fcfg" data-o="cmenos">−</button> <b>${f.config.cornetas||0}</b> <button class="btn sm" data-act="fcfg" data-o="cmas">+</button></span></div><p class="mut" style="font-size:13px;margin:12px 0 0">Banderín y liras (a ras del arco)</p><div class="frow"><span class="fcfg">Plazas: <button class="btn sm" data-act="fcfg" data-o="bmenos">−</button> <b>${(f.config.bandera||{}).n||0}</b> <button class="btn sm" data-act="fcfg" data-o="bmas">+</button></span><span class="fcfg">Lado: <button class="btn sm" data-act="fcfg" data-o="bizq" aria-pressed="${(f.config.bandera||{}).lado==='izq'}">Izquierda</button> <button class="btn sm" data-act="fcfg" data-o="bder" aria-pressed="${(f.config.bandera||{}).lado!=='izq'}">Derecha</button></span></div><p class="mut" style="font-size:13px;margin:12px 0 0">Percusión (detrás)</p><div class="frow">${(f.config.perc||[]).map((n,i)=>`<span class="fcfg">Fila ${i+1}: <button class="btn sm" data-act="fcfg" data-o="pmenos" data-i="${i}" aria-label="Quitar plaza">−</button> <b>${n}</b> <button class="btn sm" data-act="fcfg" data-o="pmas" data-i="${i}" aria-label="Añadir plaza">+</button></span>`).join('')}${(f.config.perc||[]).length<3?'<button class="btn sm" data-act="fcfg" data-o="pfila+">Añadir fila</button>':''}${(f.config.perc||[]).length?'<button class="btn sm" data-act="fcfg" data-o="pfila-">Quitar fila</button>':''}</div>`:`<div class="frow"><span class="fcfg">Filas: <button class="btn sm" data-act="fcfg" data-o="F-">−</button> <b>${f.config.filas}</b> <button class="btn sm" data-act="fcfg" data-o="F+">+</button></span><span class="fcfg">Columnas: <button class="btn sm" data-act="fcfg" data-o="C-">−</button> <b>${f.config.columnas}</b> <button class="btn sm" data-act="fcfg" data-o="C+">+</button></span></div>`;
   let gente=mis().filter(m=>!colocados.has(m.id));
   if(evId){const e={id:evId,...ev};gente=gente.filter(m=>conv(e,m.voz||''));}
   gente.sort((a,b)=>{const ra=evId?(resp(a.id,evId)?.e==='si'?0:resp(a.id,evId)?.e==='no'?2:1):0,rb=evId?(resp(b.id,evId)?.e==='si'?0:resp(b.id,evId)?.e==='no'?2:1):0;return ra-rb||vozOrd(a.voz)-vozOrd(b.voz)||nombre(a.id).localeCompare(nombre(b.id),'es')});
@@ -687,11 +693,16 @@ function fAuto(){
  const todos=fSitios(f).sitios;f.asig={};let falta=0;
  const colocar=(lista,sitios)=>{lista.slice(0,sitios.length).forEach((m,i)=>f.asig[sitios[i].id]=m.id);falta+=Math.max(0,lista.length-sitios.length)};
  if(f.tipo==='concierto'){
-  const arcos=todos.filter(s=>!s.perc).sort((a,b)=>b.ang-a.ang||a.fila-b.fila),pcs=todos.filter(s=>s.perc).sort((a,b)=>a.fila-b.fila||a.pos-b.pos);
-  const ep=gente.filter(m=>PERC.includes(m.voz)),ev=gente.filter(m=>!PERC.includes(m.voz));
-  if(pcs.length){colocar(ev,arcos);colocar(ep,pcs)}else colocar(gente,arcos);
+  const zona=z=>todos.filter(s=>s.zona===z);
+  const arcos=zona('arco').sort((a,b)=>b.ang-a.ang||a.fila-b.fila),pcs=zona('perc').sort((a,b)=>a.fila-b.fila||a.pos-b.pos),cor=zona('corn'),ban=zona('band');
+  const usados=new Set();const toma=(lista,sitios)=>{const l=lista.filter(m=>!usados.has(m.id));l.slice(0,sitios.length).forEach(m=>usados.add(m.id));colocar(l,sitios)};
+  if(ban.length){const bl=mis().filter(m=>m.voz==='Banderín'&&(!evId||(conv({id:evId,...S.ev[evId]},m.voz)&&resp(m.id,evId)?.e!=='no')));toma([...bl,...gente.filter(m=>m.voz==='Lira')],ban)}
+  if(cor.length)toma(gente.filter(m=>m.voz==='Corneta'),cor);
+  if(pcs.length)toma(gente.filter(m=>PERC.includes(m.voz)),pcs);
+  toma(gente.filter(m=>!usados.has(m.id)&&(arcos.length&&(!pcs.length||!PERC.includes(m.voz))&&(!cor.length||m.voz!=='Corneta'))),arcos);
  }else colocar(gente,todos);
  f.dirty=true;
+ const puestos=new Set(Object.values(f.asig));falta=gente.filter(m=>!puestos.has(m.id)).length;
  if(falta)toast(`Faltan ${falta} plazas: añade plazas o filas`);
 }
 /* ---------- resumen Excel de una actuación ---------- */
@@ -774,7 +785,7 @@ document.addEventListener('click',async ev=>{
  if(a==='fpick'){const u=b.dataset.u;S.fPick=S.fPick&&S.fPick.email===u&&!S.fPick.seat?null:{email:u};render(true);return}
  if(a==='fdesel'){S.fPick=null;render(true);return}
  if(a==='fquitar'){const f=fEditar();if(S.fPick?.seat){delete f.asig[S.fPick.seat];f.dirty=true}S.fPick=null;render(true);return}
- if(a==='fcfg'){const f=fEditar(),o=b.dataset.o,i=+b.dataset.i;if(f.tipo==='concierto'){const fl=f.config.filas;if(o==='mas')fl[i]=Math.min(40,fl[i]+1);if(o==='menos')fl[i]=Math.max(1,fl[i]-1);if(o==='fila+')fl.push(Math.min(40,(fl[fl.length-1]||8)+4));if(o==='fila-'&&fl.length>1)fl.pop();const pc=f.config.perc=f.config.perc||[];if(o==='pmas')pc[i]=Math.min(20,pc[i]+1);if(o==='pmenos')pc[i]=Math.max(1,pc[i]-1);if(o==='pfila+'&&pc.length<3)pc.push(pc[pc.length-1]||8);if(o==='pfila-')pc.pop()}else{const c=f.config;if(o==='F+')c.filas=Math.min(40,c.filas+1);if(o==='F-')c.filas=Math.max(1,c.filas-1);if(o==='C+')c.columnas=Math.min(12,c.columnas+1);if(o==='C-')c.columnas=Math.max(1,c.columnas-1)}fAjustarSitios(f);f.dirty=true;render(true);return}
+ if(a==='fcfg'){const f=fEditar(),o=b.dataset.o,i=+b.dataset.i;if(f.tipo==='concierto'){const fl=f.config.filas;if(o==='mas')fl[i]=Math.min(40,fl[i]+1);if(o==='menos')fl[i]=Math.max(1,fl[i]-1);if(o==='fila+')fl.push(Math.min(40,(fl[fl.length-1]||8)+4));if(o==='fila-'&&fl.length>1)fl.pop();const pc=f.config.perc=f.config.perc||[];if(o==='pmas')pc[i]=Math.min(20,pc[i]+1);if(o==='pmenos')pc[i]=Math.max(1,pc[i]-1);if(o==='pfila+'&&pc.length<3)pc.push(pc[pc.length-1]||8);if(o==='pfila-')pc.pop();if(o==='cmas')f.config.cornetas=Math.min(20,(f.config.cornetas||0)+1);if(o==='cmenos')f.config.cornetas=Math.max(0,(f.config.cornetas||0)-1);const bd=f.config.bandera=f.config.bandera||{n:0,lado:'der'};if(o==='bmas')bd.n=Math.min(6,(bd.n||0)+1);if(o==='bmenos')bd.n=Math.max(0,(bd.n||0)-1);if(o==='bizq')bd.lado='izq';if(o==='bder')bd.lado='der'}else{const c=f.config;if(o==='F+')c.filas=Math.min(40,c.filas+1);if(o==='F-')c.filas=Math.max(1,c.filas-1);if(o==='C+')c.columnas=Math.min(12,c.columnas+1);if(o==='C-')c.columnas=Math.max(1,c.columnas-1)}fAjustarSitios(f);f.dirty=true;render(true);return}
  if(a==='fauto'){fAuto();S.fPick=null;render(true);return}
  if(a==='fvaciar'){if(!await ask('¿Quitar a todos de sus sitios? (No se guarda hasta que pulses «Guardar formación».)','Vaciar'))return;const f=fEditar();f.asig={};f.dirty=true;S.fPick=null;render(true);return}
  if(a==='fdescartar'){S.fEd=null;S.fPick=null;render(true);return}
