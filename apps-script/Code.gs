@@ -1401,6 +1401,11 @@ function comprobacion_(manual) {
   const bkErr = props.getProperty('bk_error');
   if (bkErr) problema_(p, 'La copia de seguridad de esta noche ha fallado (' + JSON.parse(bkErr).m + ').',
     'Abre la hoja «Gestión AM Cautivo» → Extensiones → Apps Script, elige la función «copiaSeguridadAhora» y pulsa Ejecutar. Si pide permisos, acéptalos y después publica una nueva versión (Implementar → Gestionar implementaciones → lápiz → Nueva versión).');
+  else if (!bk && manual) avisos.push({ que: 'Todavía no se ha hecho ninguna copia de seguridad.', como: 'Pulsa «Hacer copia ahora» (o espera a esta noche a las 02:50).' });
+  else if (bk && bk.f.slice(0, 10) !== hoy && manual && horaMadrid_() < HORA_COPIA) {
+    const ayer = Utilities.formatDate(new Date(Date.now() - 864e5), 'Europe/Madrid', 'yyyy-MM-dd');
+    if (bk.f.slice(0, 10) !== ayer) problema_(p, 'La última copia de seguridad es del ' + bk.f + ': anoche no se hizo.', 'Comprueba en Apps Script → Activadores que existe el activador «enviarListadosPendientes» cada 5 minutos. Si no está, ejecuta la función «configurar». Después pulsa «Hacer copia ahora» en la app.');
+  }
   else if (!bk || bk.f.slice(0, 10) !== hoy) problema_(p, 'Hoy no se ha hecho la copia de seguridad.',
     'Comprueba en Apps Script → Activadores que existe el activador «enviarListadosPendientes» cada 5 minutos. Si no está, ejecuta la función «configurar». Después ejecuta «copiaSeguridadAhora».');
   else {
@@ -1421,7 +1426,10 @@ function comprobacion_(manual) {
     if (faltan.length) problema_(p, 'En la pestaña «' + n + '» faltan columnas: ' + faltan.join(', ') + '.', 'No cambies los títulos de la fila 1. Ejecuta «configurar» en Apps Script para volver a crearlas (los datos borrados se pueden recuperar de la última copia de seguridad).');
   });
   // 3. Carpetas de Drive
-  [CARPETA_PARTITURAS, CARPETA_JUNTA].forEach(function (n) { if (!DriveApp.getFoldersByName(n).hasNext()) avisos.push({ que: 'No existe la carpeta «' + n + '» en Google Drive.', como: 'Si no se ha subido nada todavía es normal. Si existía, búscala en la papelera de Drive y restáurala.' }); });
+  const usadas = {};
+  try { usadas[CARPETA_PARTITURAS] = filas_('Partituras').length > 0 || filas_('Marchas').some(function (m) { return m.guionId; }); } catch (e) {}
+  try { usadas[CARPETA_JUNTA] = filas_('Registros').some(function (r) { return r.fileId; }); } catch (e) {}
+  [CARPETA_PARTITURAS, CARPETA_JUNTA].forEach(function (n) { if (usadas[n] && !DriveApp.getFoldersByName(n).hasNext()) problema_(p, 'No se encuentra la carpeta «' + n + '» en Google Drive, pero la app tiene archivos guardados en ella.', 'Búscala en la papelera de Google Drive y restáurala. Si no está, recupera los archivos desde «' + CARPETA_COPIAS + '» → «Archivos».'); });
   // 4. Activador
   if (!ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; }))
     problema_(p, 'No está activo el activador automático (listados de ensayo, copias y comprobaciones).', 'En Apps Script ejecuta la función «configurar»: vuelve a crear el activador.');
