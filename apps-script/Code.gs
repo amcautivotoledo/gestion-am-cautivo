@@ -24,8 +24,12 @@ const HOJAS = {
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida'],
   Config: ['clave', 'valor'],
   Formaciones: ['id', 'tipo', 'evento', 'config', 'asig', 'actualizado'],
-  Marchas: ['id', 'titulo', 'compositor', 'repertorios', 'guionId', 'guionNombre', 'notas', 'actualizado']
+  Marchas: ['id', 'titulo', 'compositor', 'repertorios', 'guionId', 'guionNombre', 'notas', 'actualizado'],
+  Registros: ['id', 'area', 'seccion', 'datos', 'fileId', 'fileNombre', 'fileTipo', 'creado', 'actualizado', 'autor']
 };
+/* Ámbitos de la junta y cargos titulares: el titular y los gestores modifican; el resto de la junta consulta. */
+const AREA_CARGOS = { direccion: ['Dirección Musical'], presidencia: ['Presidente', 'Vicepresidente'], secretaria: ['Secretario/RRSS'], tesoreria: ['Tesorero'], uniformidad: ['Uniformidad'], instrumentacion: ['Instrumentos'], comunicacion: ['Comunicación'], protocolo: ['Protocolo'] };
+const CARPETA_JUNTA = 'Documentos junta AM Cautivo';
 const REPERTORIOS = ['procesional', 'funebre', 'ordinario', 'navidad'];
 
 const VIENTO = ['Trompeta 1º', 'Trompeta 2º', 'Trompeta 3º', 'Corneta', 'Trombón', 'Trombón de pistones', 'Bombardino', 'Bombardino en Sib', 'Tuba', 'Tuba en Sib', 'Trompa en Fa'];
@@ -145,6 +149,9 @@ const ACCIONES = {
   borrarFormacion: { escribe: true, gestor: true, run: borrarFormacion_ },
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
   gestores: { escribe: true, gestor: true, run: gestores_ },
+  guardarRegistro: { escribe: true, run: guardarRegistro_ },
+  borrarRegistro: { escribe: true, run: borrarRegistro_ },
+  archivo: { run: archivo_ },
   guardarMarcha: { escribe: true, run: guardarMarcha_ },
   borrarMarcha: { escribe: true, run: borrarMarcha_ },
   subirGuion: { escribe: true, run: subirGuion_ },
@@ -186,7 +193,7 @@ function quienSoy_(email) {
   const tut = filas_('Componentes').filter(function (c) { return String(c.tutor || '').trim().toLowerCase() === email; }).map(function (c) { return c.email; });
   const gest = email === propietario_() || filas_('Gestores').some(function (g) { return g.email === email; });
   const junta = comp && esJunta_(fila.cargo);
-  return { email: email, gestor: gest, junta: junta, ver: gest || junta, componente: comp, tutelados: tut, acceso: gest || comp || tut.length > 0, dirMusical: gest || (comp && fila.cargo === 'Dirección Musical') };
+  return { email: email, gestor: gest, junta: junta, ver: gest || junta, componente: comp, tutelados: tut, acceso: gest || comp || tut.length > 0, cargo: comp ? fila.cargo || '' : '', dirMusical: gest || (comp && fila.cargo === 'Dirección Musical') };
 }
 
 /* ------------------------------------------------------------------ */
@@ -230,6 +237,8 @@ function cargar_(req, yo) {
     partituras: partituras,
     formaciones: formacionesPara_(comps),
     marchas: yo.ver ? marchas_() : [],
+    registros: yo.ver ? registros_() : [],
+    solicitudes: yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : ''
   };
 }
@@ -678,6 +687,7 @@ function enviarListado_(e) {
   const titulo = (e.titulo || 'Ensayo') + ' · ' + e.fecha + (e.hora ? ' ' + e.hora : '');
   const pdf = pdfListado_(e, si, no, pe, resp, nombre, 'Listado ' + titulo.replace(/[\\/:*?"<>|]/g, '-') + '.pdf');
   const dest = destinatariosDireccion_();
+  try { archivarListado_(e, pdf, si.length, no.length, pe.length); } catch (err) { Logger.log('No se pudo archivar el listado: ' + err); }
   MailApp.sendEmail({
     to: dest.join(','),
     subject: 'Listado de asistencia · ' + titulo,
@@ -1163,4 +1173,98 @@ function quitarGuion_(req, yo) {
   if (m.guionId) { try { DriveApp.getFileById(m.guionId).setTrashed(true); } catch (e) {} }
   upsert_('Marchas', ['id'], { id: m.id, guionId: '', guionNombre: '', actualizado: ahora_() });
   return marchas_().filter(function (x) { return x.id === m.id; })[0];
+}
+
+/* ------------------------------------------------------------------ */
+/* Junta: registros de cada ámbito (presupuestos, contratos, inventarios…) */
+/* ------------------------------------------------------------------ */
+/* Cada registro guarda sus campos en «datos» (JSON). Los documentos adjuntos se guardan
+   en la carpeta «Documentos junta AM Cautivo» SIN compartir: solo se descargan a través
+   de la app, y solo la junta y los gestores pueden pedirlos. */
+function puedeArea_(yo, area) {
+  if (!AREA_CARGOS[area]) throw new Error('Ámbito no válido');
+  return yo.gestor || AREA_CARGOS[area].indexOf(yo.cargo) >= 0;
+}
+
+function carpetaJunta_() {
+  const it = DriveApp.getFoldersByName(CARPETA_JUNTA);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_JUNTA);
+}
+
+function registros_() {
+  asegurarHoja_('Registros');
+  return filas_('Registros').map(function (r) {
+    let d = {};
+    try { d = JSON.parse(r.datos || '{}'); } catch (e) {}
+    return { id: r.id, area: r.area, sec: r.seccion, d: d, fileId: r.fileId ? 'si' : '', fileNombre: r.fileNombre, creado: r.creado, actualizado: r.actualizado, autor: r.autor };
+  });
+}
+
+function guardarRegistro_(req, yo) {
+  asegurarHoja_('Registros');
+  const area = txt_(req.area), sec = txt_(req.sec);
+  if (!puedeArea_(yo, area)) throw new Error('Solo el titular del cargo y los gestores pueden modificar este apartado');
+  if (!/^[a-z0-9-]{1,40}$/.test(sec)) throw new Error('Apartado no válido');
+  const prev = req.id ? filas_('Registros').filter(function (x) { return x.id === req.id; })[0] : null;
+  if (prev && (prev.area !== area || prev.seccion !== sec)) throw new Error('Registro no válido');
+  const d = {};
+  Object.keys(req.datos || {}).slice(0, 40).forEach(function (k) { if (/^[a-zA-Z0-9]{1,30}$/.test(k)) d[k] = txt_(req.datos[k]); });
+  const fila = { id: prev ? prev.id : Utilities.getUuid().slice(0, 13), area: area, seccion: sec, datos: JSON.stringify(d), actualizado: ahora_(), autor: yo.email };
+  if (!prev) fila.creado = ahora_();
+  if (req.archivo && req.archivo.datos) {
+    const bytes = Utilities.base64Decode(req.archivo.datos);
+    if (bytes.length > MAX_BYTES) throw new Error('Archivo de más de 20 MB');
+    const file = carpetaJunta_().createFile(Utilities.newBlob(bytes, req.archivo.tipo || 'application/pdf', txt_(req.archivo.nombre) || 'documento.pdf'));
+    if (prev && prev.fileId) { try { DriveApp.getFileById(prev.fileId).setTrashed(true); } catch (e) {} }
+    fila.fileId = file.getId(); fila.fileNombre = file.getName(); fila.fileTipo = req.archivo.tipo || '';
+  } else if (req.quitarArchivo && prev && prev.fileId) {
+    try { DriveApp.getFileById(prev.fileId).setTrashed(true); } catch (e) {}
+    fila.fileId = ''; fila.fileNombre = ''; fila.fileTipo = '';
+  }
+  upsert_('Registros', ['id'], fila);
+  return registros_().filter(function (r) { return r.id === fila.id; })[0];
+}
+
+function borrarRegistro_(req, yo) {
+  const prev = filas_('Registros').filter(function (x) { return x.id === req.id; })[0];
+  if (!prev) return true;
+  if (!puedeArea_(yo, prev.area)) throw new Error('Solo el titular del cargo y los gestores pueden modificar este apartado');
+  if (prev.fileId) { try { DriveApp.getFileById(prev.fileId).setTrashed(true); } catch (e) {} }
+  borrar_('Registros', function (r) { return r.id === req.id; });
+  return true;
+}
+
+/* Descarga de un documento de la junta (solo junta y gestores). */
+function archivo_(req, yo) {
+  if (!yo.ver) throw new Error('No tienes acceso a este documento');
+  const r = filas_('Registros').filter(function (x) { return x.id === req.id; })[0];
+  if (!r || !r.fileId) throw new Error('El documento ya no existe');
+  const b = DriveApp.getFileById(r.fileId).getBlob();
+  return { nombre: r.fileNombre || b.getName(), tipo: b.getContentType(), datos: Utilities.base64Encode(b.getBytes()) };
+}
+
+/* Copia de cada listado de ensayo enviado a Dirección musical. */
+function archivarListado_(e, pdf, si, no, pe) {
+  asegurarHoja_('Registros');
+  const file = carpetaJunta_().createFile(pdf.copyBlob().setName(pdf.getName()));
+  const previo = filas_('Registros').filter(function (x) { return x.area === 'direccion' && x.seccion === 'listados' && (function () { try { return JSON.parse(x.datos || '{}').evento === e.id; } catch (er) { return false; } })(); })[0];
+  if (previo && previo.fileId) { try { DriveApp.getFileById(previo.fileId).setTrashed(true); } catch (er) {} }
+  upsert_('Registros', ['id'], {
+    id: previo ? previo.id : Utilities.getUuid().slice(0, 13), area: 'direccion', seccion: 'listados',
+    datos: JSON.stringify({ evento: e.id, titulo: e.titulo || 'Ensayo', fecha: e.fecha, hora: e.hora || '', asisten: String(si), noAsisten: String(no), sinRespuesta: String(pe) }),
+    fileId: file.getId(), fileNombre: file.getName(), fileTipo: 'application/pdf', creado: ahora_(), actualizado: ahora_(), autor: 'automático'
+  });
+}
+
+/* Solicitudes de incorporación: respuestas del formulario de Google vinculado a esta hoja
+   (pestaña «Respuestas de formulario…», o la que se indique en Config con la clave «hojaSolicitudes»). */
+function solicitudes_() {
+  const ss = SpreadsheetApp.getActive();
+  let nombre = '';
+  filas_('Config').forEach(function (r) { if (r.clave === 'hojaSolicitudes') nombre = r.valor; });
+  let sh = nombre ? ss.getSheetByName(nombre) : null;
+  if (!sh) sh = ss.getSheets().filter(function (s) { return /^(Respuestas de formulario|Form Responses)/i.test(s.getName()); })[0] || null;
+  if (!sh || sh.getLastRow() < 1) return { hoja: '', cabecera: [], filas: [] };
+  const v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 501), sh.getLastColumn()).getDisplayValues();
+  return { hoja: sh.getName(), cabecera: v[0], filas: v.slice(1).filter(function (f) { return f.some(function (x) { return String(x).trim(); }); }) };
 }
