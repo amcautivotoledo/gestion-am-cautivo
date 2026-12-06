@@ -250,6 +250,8 @@ const sinInst=v=>FUERA.includes(v);
 const GPERC='Percusión';
 const VOCES_DEF=[...FUERA,...VIENTO,...PERC]; // orden de todas las listas y documentos
 const TODAS='Todas las voces';
+const NUMS=[['sin','Partituras sin número','Para quien lee música'],['con','Partituras con número','Con los números escritos, más fácil']];
+const numNom=n=>(NUMS.find(x=>x[0]===n)||[,'Sin indicar'])[1];
 const GUION='Guion'; // solo en la subida: va al repertorio de Dirección musical, no a Partituras
 const CARGOS=['Componente','Presidente','Vicepresidente','Secretario/RRSS','Tesorero','Protocolo','Comunicación','Uniformidad','Instrumentos','Dirección Musical'];
 const esJunta=c=>!!c&&c!=='Componente'&&CARGOS.includes(c);
@@ -439,11 +441,20 @@ V.partituras=()=>{
  let h=`<div class="head"><div><h2>${S.ver?'Partituras':'Mis partituras'}</h2>${!S.ver?`<p class="mut" style="margin:4px 0 0">${P().length>1||(P().length===1&&P()[0]!==S.uid)?'Partituras de '+P().map(u=>esc(nomCorto(u))+' ('+esc(S.mi[u]?.voz||'sin voz')+')').join(', '):miVoz()?'Voz: '+esc(miVoz())+' · también ves las comunes'+(PERC.includes(miVoz())?' y las de toda la percusión':''):'Indica tu voz en tu ficha para ver tus partituras.'}</p>`:''}</div><div class="sp"></div>`;
  if(S.ver)h+=`<select class="flt" id="pvoz" aria-label="Filtrar por voz" style="width:auto"><option value="">Todas las partituras</option>${partOpts(S.partVoz)}</select>`;
  h+=`<input type="search" class="q" id="pq" placeholder="Buscar obra…" style="width:auto"></div>`;
- if(S.gestor)h+=`<div class="pan" style="margin-bottom:22px"><h3>Subir partituras</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Elige la obra y selecciona uno o varios PDF. Si el nombre del archivo contiene la voz (por ejemplo «Trompeta 1»), se asigna sola. Elige «Guion» para el guion del director: solo lo verá Dirección musical.</p><form id="upf" class="f"><div><label for="uobra">Obra</label><input type="text" id="uobra" required list="obras" autocomplete="off"><datalist id="obras">${[...new Set([...Object.values(S.part).map(p=>p.obra),...Object.values(S.marchas||{}).map(m=>m.titulo)])].map(o=>`<option value="${esc(o)}">`).join('')}</datalist></div><div><label for="ufiles">Archivos (PDF o imagen)</label><input type="file" id="ufiles" accept="application/pdf,image/*" multiple></div><div class="w" id="uplist"></div><div class="w" id="uprep" hidden></div><div class="w"><button class="btn pri" id="upbtn">Subir</button></div></form></div>`;
- const list=Object.entries(S.part).map(([id,p])=>({id,...p})).filter(verPart).filter(p=>!S.partVoz||p.voz===S.partVoz);
+ if(S.gestor)h+=`<div class="pan" style="margin-bottom:22px"><h3>Subir partituras</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Elige la obra y selecciona uno o varios PDF. Si el nombre del archivo contiene la voz (por ejemplo «Trompeta 1»), se asigna sola. Indica también si es la versión <b>sin número</b> o <b>con número</b> (si el nombre lleva «con números» o «sin números», se marca solo). Elige «Guion» para el guion del director: solo lo verá Dirección musical.</p><form id="upf" class="f"><div><label for="uobra">Obra</label><input type="text" id="uobra" required list="obras" autocomplete="off"><datalist id="obras">${[...new Set([...Object.values(S.part).map(p=>p.obra),...Object.values(S.marchas||{}).map(m=>m.titulo)])].map(o=>`<option value="${esc(o)}">`).join('')}</datalist></div><div><label for="ufiles">Archivos (PDF o imagen)</label><input type="file" id="ufiles" accept="application/pdf,image/*" multiple></div><div class="w" id="uplist"></div><div class="w" id="uprep" hidden></div><div class="w"><button class="btn pri" id="upbtn">Subir</button></div></form></div>`;
+ const todas=Object.entries(S.part).map(([id,p])=>({id,...p})).filter(verPart).filter(p=>!S.partVoz||p.voz===S.partVoz);
+ const de=n=>todas.filter(p=>(p.numeros||'')===n),nObras=a=>new Set(a.map(p=>p.obra)).size;
+ const carps=[...NUMS,['','Sin indicar','Subidas antes de separar con y sin número']].filter(c=>c[0]||de('').length);
+ if(!carps.some(c=>c[0]===S.partNum))S.partNum=null;
+ if(S.partNum==null){
+  if(!todas.length)return h+`<div class="empty">${S.gestor?'Todavía no hay partituras. Sube la primera obra arriba.':'Aún no hay partituras para tu voz.'}</div>`;
+  return h+`<div class="cargos">${carps.map(c=>{const a=de(c[0]);return `<button type="button" class="cargo carp" data-act="pcarp" data-n="${c[0]}" style="text-align:left;font:inherit;cursor:pointer;width:100%">${ICO_CARP}<span class="t"><b>${esc(c[1])}</b><span>${a.length?`${nObras(a)} obra${nObras(a)===1?'':'s'} · ${a.length} archivo${a.length===1?'':'s'}`:'Vacía'} · ${esc(c[2])}</span></span><span class="fl" aria-hidden="true">›</span></button>`}).join('')}</div>`;
+ }
+ const list=de(S.partNum);
+ h+=`<div class="head" style="margin:0 0 14px"><button type="button" class="btn sm" data-act="pcarp" data-n="__">← Las carpetas</button><h3 style="display:flex;align-items:center;gap:10px;margin:0">${ICO_CARP}${esc(numNom(S.partNum))}</h3></div>`;
  const ob={};for(const p of list)(ob[p.obra||'Sin título']=ob[p.obra||'Sin título']||[]).push(p);
  const names=Object.keys(ob).sort((a,b)=>a.localeCompare(b,'es'));
- h+=names.length?names.map(o=>`<section class="obra" data-s="${esc(o.toLowerCase())}"><h3>${esc(o)}</h3>${ob[o].sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)).map(p=>`<div class="file"><span class="pill">${esc(p.voz)}</span><span class="nm">${esc(p.nombre||'partitura')}${!S.ver&&paraQuien(p)?` <span class="mut">· para ${esc(paraQuien(p))}</span>`:''} <span class="mut">· ${esc(kb(p.bytes||0))}</span></span><a class="btn sm" href="https://drive.google.com/file/d/${encodeURIComponent(p.fileId)}/view" target="_blank" rel="noopener">Ver</a><button class="btn sm" data-act="dl" data-id="${esc(p.id)}">Descargar</button>${S.gestor?`<button class="btn sm ko" data-act="del-part" data-id="${esc(p.id)}">Eliminar</button>`:''}</div>`).join('')}</section>`).join(''):`<div class="empty">${S.gestor?'Todavía no hay partituras. Sube la primera obra arriba.':'Aún no hay partituras para tu voz.'}</div>`;
+ h+=names.length?names.map(o=>`<section class="obra" data-s="${esc(o.toLowerCase())}"><h3>${esc(o)}</h3>${ob[o].sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)).map(p=>`<div class="file"><span class="pill">${esc(p.voz)}</span><span class="nm">${esc(p.nombre||'partitura')}${!S.ver&&paraQuien(p)?` <span class="mut">· para ${esc(paraQuien(p))}</span>`:''} <span class="mut">· ${esc(kb(p.bytes||0))}</span></span><a class="btn sm" href="https://drive.google.com/file/d/${encodeURIComponent(p.fileId)}/view" target="_blank" rel="noopener">Ver</a><button class="btn sm" data-act="dl" data-id="${esc(p.id)}">Descargar</button>${S.gestor?`${NUMS.filter(x=>x[0]!==(p.numeros||'')).map(x=>`<button class="btn sm" data-act="pnum-mover" data-id="${esc(p.id)}" data-n="${x[0]}">Mover a ${x[0]==='con'?'con':'sin'} número</button>`).join('')}<button class="btn sm ko" data-act="del-part" data-id="${esc(p.id)}">Eliminar</button>`:''}</div>`).join('')}</section>`).join(''):`<div class="empty">Esta carpeta está vacía${S.partVoz?' para esa voz':''}.</div>`;
  return h;
 };
 const CAMPOS=[['nombre','Nombre','text'],['apellidos','Apellidos','text'],['nacimiento','Fecha de nacimiento','date'],['telefono','Teléfono','tel'],['emailContacto','Correo de contacto','email']];
@@ -892,10 +903,11 @@ function openEvForm(id,fecha){
 /* ---------- uploads ---------- */
 const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[º°ª]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 function adivinaVoz(fn){const n=' '+norm(fn.replace(/\.[^.]+$/,''))+' ';let best='',bl=0;for(const v of [...VIENTO,...PERC,GPERC]){const k=norm(v);if(k&&n.includes(' '+k+' ')&&k.length>bl){best=v;bl=k.length}}if(!best&&/(guion|director)/.test(n))best=GUION;else if(!best&&/(general|partitura completa)/.test(n))best=TODAS;return best}
+function adivinaNum(fn){const n=' '+norm(fn.replace(/\.[^.]+$/,''))+' ';if(/ sin (los )?n(u)?m(eros?|erad[ao]s?)? /.test(n)||/ sin num/.test(n))return 'sin';if(/ (con (los )?)?numer(os?|ad[ao]s?) | con num/.test(n))return 'con';return ['sin','con'].includes(S.partNum)?S.partNum:''}
 let upFiles=[];
 const marchaPorTitulo=t=>{const k=norm(t||'');return k?Object.values(S.marchas||{}).find(m=>norm(m.titulo)===k):null};
 function listaUp(){const box=$('#uplist');if(!box)return;const prev=[...document.querySelectorAll('[name=up-r]:checked')].map(x=>x.value);
- box.innerHTML=upFiles.map((f,i)=>`<div class="up"><span>${esc(f.f.name)} <span class="mut">· ${kb(f.f.size)}</span></span><select data-i="${i}" class="upv" aria-label="Voz de ${esc(f.f.name)}"><option value="">Elige la voz…</option>${partOpts(f.voz)}<optgroup label="Dirección musical">${opt(GUION,f.voz,'Guion (solo para el director)')}</optgroup></select></div>`).join('');
+ box.innerHTML=upFiles.map((f,i)=>`<div class="up"><span>${esc(f.f.name)} <span class="mut">· ${kb(f.f.size)}</span></span>${f.voz===GUION?'':`<select data-i="${i}" class="upn" aria-label="Versión de ${esc(f.f.name)}"><option value="">¿Con o sin número?</option>${NUMS.map(x=>opt(x[0],f.num,x[0]==='con'?'Con número':'Sin número')).join('')}</select>`}<select data-i="${i}" class="upv" aria-label="Voz de ${esc(f.f.name)}"><option value="">Elige la voz…</option>${partOpts(f.voz)}<optgroup label="Dirección musical">${opt(GUION,f.voz,'Guion (solo para el director)')}</optgroup></select></div>`).join('');
  const rb=$('#uprep');if(!rb)return;
  if(!upFiles.some(x=>x.voz===GUION)){rb.hidden=true;rb.innerHTML='';return}
  const m=marchaPorTitulo($('#uobra')?.value),sel=m?m.repertorios:prev;
@@ -1140,6 +1152,8 @@ document.addEventListener('click',async ev=>{
  if(a==='baja'){if(!await ask('¿Dar de baja a '+nombre(id)+'? Ya no podrá entrar en la app.','Dar de baja'))return;delete S.mi[id];render(true);enviar('baja',{email:id},'Componente dado de baja').catch(()=>{});return}
  if(a==='alta'){modal(`<h2>Dar de alta componentes</h2><p class="mut">Escribe los correos de Google (Gmail) de los nuevos componentes, uno por línea. Cuando entren, rellenarán su ficha. Si alguien no tiene correo, añádelo en el segundo cuadro.</p><form id="altaf"><label for="al-em">Correos de Google</label><textarea id="al-em" placeholder="nombre@gmail.com"></textarea><label for="al-sc" style="margin-top:12px">Sin correo (por ejemplo, menores): nombre y apellidos, uno por línea</label><textarea id="al-sc" placeholder="Lucía Martín Ruiz"></textarea><p class="mut" style="font-size:13px;margin:4px 0 0">No podrán entrar en la app: la junta gestiona su ficha, sus respuestas y su asistencia.</p><label for="al-voz" style="margin-top:12px">Voz o grupo (opcional)</label><select id="al-voz"><option value="">Que la elijan al rellenar su ficha</option>${vozOpts('')}</select><label for="al-tutor" style="margin-top:12px">Correo del tutor (opcional, para menores)</label><input type="email" id="al-tutor" placeholder="padre.madre@gmail.com"><label for="al-tutorn" style="margin-top:8px">Nombre del tutor</label><input type="text" id="al-tutorn" placeholder="Nombre y apellidos"><label for="al-cargo" style="margin-top:12px">Cargo</label><select id="al-cargo">${og('Componente',['Componente'],'Componente')}${og('Junta de gobierno',CARGOS.slice(1),'')}</select><div class="acts"><button class="btn pri">Dar de alta</button></div></form>`);return}
  if(a==='dl'){const p=S.part[id];if(p)window.open('https://drive.google.com/uc?export=download&id='+encodeURIComponent(p.fileId),'_blank','noopener');return}
+ if(a==='pcarp'){S.partNum=b.dataset.n==='__'?null:b.dataset.n;render(true);scrollTo(0,0);return}
+ if(a==='pnum-mover'){const p=S.part[id];if(!p)return;const n=b.dataset.n;p.numeros=n;render(true);enviar('marcarNumeros',{id,numeros:n},'Movida a «'+numNom(n)+'»').catch(()=>{});return}
  if(a==='del-part'){const p=S.part[id];if(!p||!await ask('¿Eliminar esta partitura?'))return;delete S.part[id];render(true);enviar('borrarPartitura',{id},'Partitura eliminada').catch(()=>{});return}
  if(a==='rnuevo'){regForm(b.dataset.a,b.dataset.s,'',b.dataset.p?JSON.parse(b.dataset.p):null);return}
  if(a==='redit'){const r=S.reg[b.dataset.id];if(r)regForm(r.area,r.sec,r.id);return}
@@ -1187,7 +1201,8 @@ document.addEventListener('change',e=>{
  if(t.id==='cvoz'){S.compVoz=t.value;render(true)}
  if(t.id==='fsel'){if(S.fEd&&S.fEd.dirty&&!confirmarCambio())t.value=fId();else{S.fSel=t.value;S.fEd=null;S.fPick=null;render(true)}}
  if(t.id==='aev'){S.asisEv=t.value;S.asisFiltro='';render(true)}
- if(t.id==='ufiles'){upFiles=[...t.files].map(f=>({f,voz:adivinaVoz(f.name)}));listaUp()}
+ if(t.id==='ufiles'){upFiles=[...t.files].map(f=>({f,voz:adivinaVoz(f.name),num:adivinaNum(f.name)}));listaUp()}
+ if(t.classList.contains('upn'))upFiles[+t.dataset.i].num=t.value;
  if(t.classList.contains('upv')){upFiles[+t.dataset.i].voz=t.value;listaUp()}
  if(t.id==='uobra'&&upFiles.some(x=>x.voz===GUION))listaUp();
 });
@@ -1238,6 +1253,7 @@ document.addEventListener('submit',async e=>{
   const obra=$('#uobra').value.trim();if(!obra){toast('Indica la obra');return}
   if(!upFiles.length){toast('Selecciona al menos un archivo');return}
   if(upFiles.some(x=>!x.voz)){toast('Asigna una voz a cada archivo');return}
+  if(upFiles.some(x=>x.voz!==GUION&&!x.num)){toast('Indica si cada partitura es con número o sin número');return}
   const big=upFiles.find(x=>x.f.size>20971520);if(big){toast(big.f.name+' pesa más de 20 MB');return}
   const gs=upFiles.filter(x=>x.voz===GUION);if(gs.length>1){toast('Solo puede haber un guion por obra');return}
   let mar=marchaPorTitulo(obra);const reps=[...document.querySelectorAll('[name=up-r]:checked')].map(x=>x.value);
@@ -1247,7 +1263,7 @@ document.addEventListener('submit',async e=>{
    try{if(x.voz===GUION){
      if(!mar){mar=await enviar('guardarMarcha',{marcha:{titulo:obra,compositor:'',repertorios:reps,notas:''}});S.marchas[mar.id]=mar}
      const m=await enviar('subirGuion',{id:mar.id,nombre:x.f.name,tipo:x.f.type||'application/pdf',datos:await b64(x.f)});S.marchas[m.id]=m;okG++;continue}
-    const fila=await enviar('subirPartitura',{obra,voz:x.voz,nombre:x.f.name,tipo:x.f.type||'application/pdf',datos:await b64(x.f)});S.part[fila.id]={...fila,bytes:+fila.bytes||0};ok++}catch{}}
+    const fila=await enviar('subirPartitura',{obra,voz:x.voz,numeros:x.num,nombre:x.f.name,tipo:x.f.type||'application/pdf',datos:await b64(x.f)});S.part[fila.id]={numeros:x.num,...fila,bytes:+fila.bytes||0};ok++}catch{}}
   upFiles=[];S.dirty=false;render(true);
   const msg=[ok?(ok===1?'1 partitura subida':ok+' partituras subidas'):'',okG?'guion guardado en Dirección musical':''].filter(Boolean).join(' y ');if(msg)toast(msg[0].toUpperCase()+msg.slice(1));return}
  if(f.id==='cfgf'){const c={nombre:$('#cf-nombre').value.trim(),subtitulo:$('#cf-sub').value.trim()};S.cfg={...S.cfg,...c};applyCfg();S.dirty=false;render(true);enviar('guardarConfig',{cfg:c},'Ajustes guardados').catch(()=>{});return}

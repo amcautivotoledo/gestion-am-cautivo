@@ -21,7 +21,7 @@ const HOJAS = {
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
-  Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida'],
+  Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida', 'numeros'],
   Config: ['clave', 'valor'],
   Formaciones: ['id', 'tipo', 'evento', 'config', 'asig', 'actualizado'],
   Marchas: ['id', 'titulo', 'compositor', 'repertorios', 'guionId', 'guionNombre', 'notas', 'actualizado'],
@@ -142,6 +142,7 @@ const ACCIONES = {
   subirPartitura: { escribe: true, gestor: true, run: subirPartitura_ },
   enviarListado: { gestor: true, run: enviarListadoAhora_ },
   borrarPartitura: { escribe: true, gestor: true, run: borrarPartitura_ },
+  marcarNumeros: { escribe: true, gestor: true, run: marcarNumeros_ },
   altas: { escribe: true, gestor: true, run: altas_ },
   baja: { escribe: true, gestor: true, run: baja_ },
   reabrirFicha: { escribe: true, gestor: true, run: reabrirFicha_ },
@@ -432,9 +433,36 @@ function subirPartitura_(req) {
   const blob = Utilities.newBlob(bytes, req.tipo || 'application/pdf', txt_(req.nombre) || 'partitura.pdf');
   const file = carpeta_().createFile(blob);
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  const fila = { id: Utilities.getUuid().slice(0, 13), obra: txt_(req.obra), voz: req.voz, fileId: file.getId(), nombre: blob.getName(), bytes: String(bytes.length), subida: ahora_() };
+  asegurarNuevas_();
+  const fila = { id: Utilities.getUuid().slice(0, 13), obra: txt_(req.obra), voz: req.voz, fileId: file.getId(), nombre: blob.getName(), bytes: String(bytes.length), subida: ahora_(), numeros: numeros_(req.numeros) };
   upsert_('Partituras', ['id'], fila);
   return fila;
+}
+
+/* Cada voz tiene dos versiones de la partitura: «sin» número (para quien lee música)
+   y «con» número (más fácil). Vacío = sin indicar (partituras antiguas). */
+function numeros_(v) { return v === 'con' || v === 'sin' ? v : ''; }
+
+function marcarNumeros_(req) {
+  asegurarNuevas_();
+  const p = filas_('Partituras').filter(function (x) { return x.id === req.id; })[0];
+  if (!p) throw new Error('La partitura ya no existe');
+  upsert_('Partituras', ['id'], { id: p.id, numeros: numeros_(req.numeros) });
+  p.numeros = numeros_(req.numeros);
+  return p;
+}
+
+/* Columnas añadidas después de crear la hoja: se crean solas, vacías. */
+const COLUMNAS_NUEVAS = { Partituras: ['numeros'] };
+function asegurarNuevas_() {
+  Object.keys(COLUMNAS_NUEVAS).forEach(function (n) {
+    const sh = SpreadsheetApp.getActive().getSheetByName(n);
+    if (!sh) return;
+    const cab = cabecera_(sh);
+    COLUMNAS_NUEVAS[n].forEach(function (k) {
+      if (cab.indexOf(k) < 0) { cab.push(k); sh.getRange(1, cab.length).setValue(k).setFontWeight('bold'); sh.getRange(2, cab.length, Math.max(sh.getMaxRows() - 1, 1), 1).setNumberFormat('@'); }
+    });
+  });
 }
 
 function borrarPartitura_(req) {
@@ -1396,6 +1424,7 @@ function comprobacion_(manual) {
   const props = PropertiesService.getScriptProperties(), hoy = hoyMadrid_(), p = [], avisos = [];
   if (!manual) props.setProperty('chk_dia', hoy);
   const ss = SpreadsheetApp.getActive();
+  try { asegurarNuevas_(); } catch (e) {}
   // 1. Copia de seguridad de hoy
   let bk = null; try { bk = JSON.parse(props.getProperty('bk_ultima') || 'null'); } catch (e) {}
   const bkErr = props.getProperty('bk_error');
