@@ -258,10 +258,12 @@ function listaGestores_(comps) {
   return out.filter(function (g) { if (vistos[g.email]) return false; vistos[g.email] = true; return true; });
 }
 
+/* Bombardino y Tuba ven también las partituras de su versión en Sib. */
+const VOZ_EXTRA = { 'Bombardino': ['Bombardino en Sib'], 'Tuba': ['Tuba en Sib'] };
 function vePartitura_(vozPartitura, vozComp) {
   if (vozComp === DIRMUS) return true;
   if (!vozComp || sinInst_(vozComp)) return false;
-  return vozPartitura === TODAS || vozPartitura === vozComp || (vozPartitura === GPERC && PERC.indexOf(vozComp) >= 0);
+  return vozPartitura === TODAS || vozPartitura === vozComp || (vozPartitura === GPERC && PERC.indexOf(vozComp) >= 0) || (VOZ_EXTRA[vozComp] || []).indexOf(vozPartitura) >= 0;
 }
 
 /* ------------------------------------------------------------------ */
