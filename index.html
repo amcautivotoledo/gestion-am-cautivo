@@ -242,6 +242,7 @@ const sinInst=v=>FUERA.includes(v);
 const GPERC='Percusión';
 const VOCES_DEF=[...FUERA,...VIENTO,...PERC]; // orden de todas las listas y documentos
 const TODAS='Todas las voces';
+const GUION='Guion'; // solo en la subida: va al repertorio de Dirección musical, no a Partituras
 const CARGOS=['Componente','Presidente','Vicepresidente','Secretario/RRSS','Tesorero','Protocolo','Comunicación','Uniformidad','Instrumentos','Dirección Musical'];
 const esJunta=c=>!!c&&c!=='Componente'&&CARGOS.includes(c);
 const sinCorreo=id=>/^sin-correo-/.test(id||'');
@@ -430,7 +431,7 @@ V.partituras=()=>{
  let h=`<div class="head"><div><h2>${S.ver?'Partituras':'Mis partituras'}</h2>${!S.ver?`<p class="mut" style="margin:4px 0 0">${P().length>1||(P().length===1&&P()[0]!==S.uid)?'Partituras de '+P().map(u=>esc(nomCorto(u))+' ('+esc(S.mi[u]?.voz||'sin voz')+')').join(', '):miVoz()?'Voz: '+esc(miVoz())+' · también ves las comunes'+(PERC.includes(miVoz())?' y las de toda la percusión':''):'Indica tu voz en tu ficha para ver tus partituras.'}</p>`:''}</div><div class="sp"></div>`;
  if(S.ver)h+=`<select class="flt" id="pvoz" aria-label="Filtrar por voz" style="width:auto"><option value="">Todas las partituras</option>${partOpts(S.partVoz)}</select>`;
  h+=`<input type="search" class="q" id="pq" placeholder="Buscar obra…" style="width:auto"></div>`;
- if(S.gestor)h+=`<div class="pan" style="margin-bottom:22px"><h3>Subir partituras</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Elige la obra y selecciona uno o varios PDF. Si el nombre del archivo contiene la voz (por ejemplo «Trompeta 1»), se asigna sola.</p><form id="upf" class="f"><div><label for="uobra">Obra</label><input type="text" id="uobra" required list="obras" autocomplete="off"><datalist id="obras">${[...new Set(Object.values(S.part).map(p=>p.obra))].map(o=>`<option value="${esc(o)}">`).join('')}</datalist></div><div><label for="ufiles">Archivos (PDF o imagen)</label><input type="file" id="ufiles" accept="application/pdf,image/*" multiple></div><div class="w" id="uplist"></div><div class="w"><button class="btn pri" id="upbtn">Subir</button></div></form></div>`;
+ if(S.gestor)h+=`<div class="pan" style="margin-bottom:22px"><h3>Subir partituras</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Elige la obra y selecciona uno o varios PDF. Si el nombre del archivo contiene la voz (por ejemplo «Trompeta 1»), se asigna sola. Elige «Guion» para el guion del director: solo lo verá Dirección musical.</p><form id="upf" class="f"><div><label for="uobra">Obra</label><input type="text" id="uobra" required list="obras" autocomplete="off"><datalist id="obras">${[...new Set([...Object.values(S.part).map(p=>p.obra),...Object.values(S.marchas||{}).map(m=>m.titulo)])].map(o=>`<option value="${esc(o)}">`).join('')}</datalist></div><div><label for="ufiles">Archivos (PDF o imagen)</label><input type="file" id="ufiles" accept="application/pdf,image/*" multiple></div><div class="w" id="uplist"></div><div class="w" id="uprep" hidden></div><div class="w"><button class="btn pri" id="upbtn">Subir</button></div></form></div>`;
  const list=Object.entries(S.part).map(([id,p])=>({id,...p})).filter(verPart).filter(p=>!S.partVoz||p.voz===S.partVoz);
  const ob={};for(const p of list)(ob[p.obra||'Sin título']=ob[p.obra||'Sin título']||[]).push(p);
  const names=Object.keys(ob).sort((a,b)=>a.localeCompare(b,'es'));
@@ -882,9 +883,15 @@ function openEvForm(id,fecha){
 
 /* ---------- uploads ---------- */
 const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[º°ª]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
-function adivinaVoz(fn){const n=' '+norm(fn.replace(/\.[^.]+$/,''))+' ';let best='',bl=0;for(const v of [...VIENTO,...PERC,GPERC]){const k=norm(v);if(k&&n.includes(' '+k+' ')&&k.length>bl){best=v;bl=k.length}}if(!best&&/(guion|director|general|partitura completa)/.test(n))best=TODAS;return best}
+function adivinaVoz(fn){const n=' '+norm(fn.replace(/\.[^.]+$/,''))+' ';let best='',bl=0;for(const v of [...VIENTO,...PERC,GPERC]){const k=norm(v);if(k&&n.includes(' '+k+' ')&&k.length>bl){best=v;bl=k.length}}if(!best&&/(guion|director)/.test(n))best=GUION;else if(!best&&/(general|partitura completa)/.test(n))best=TODAS;return best}
 let upFiles=[];
-function listaUp(){const box=$('#uplist');if(!box)return;box.innerHTML=upFiles.map((f,i)=>`<div class="up"><span>${esc(f.f.name)} <span class="mut">· ${kb(f.f.size)}</span></span><select data-i="${i}" class="upv" aria-label="Voz de ${esc(f.f.name)}"><option value="">Elige la voz…</option>${partOpts(f.voz)}</select></div>`).join('')}
+const marchaPorTitulo=t=>{const k=norm(t||'');return k?Object.values(S.marchas||{}).find(m=>norm(m.titulo)===k):null};
+function listaUp(){const box=$('#uplist');if(!box)return;const prev=[...document.querySelectorAll('[name=up-r]:checked')].map(x=>x.value);
+ box.innerHTML=upFiles.map((f,i)=>`<div class="up"><span>${esc(f.f.name)} <span class="mut">· ${kb(f.f.size)}</span></span><select data-i="${i}" class="upv" aria-label="Voz de ${esc(f.f.name)}"><option value="">Elige la voz…</option>${partOpts(f.voz)}<optgroup label="Dirección musical">${opt(GUION,f.voz,'Guion (solo para el director)')}</optgroup></select></div>`).join('');
+ const rb=$('#uprep');if(!rb)return;
+ if(!upFiles.some(x=>x.voz===GUION)){rb.hidden=true;rb.innerHTML='';return}
+ const m=marchaPorTitulo($('#uobra')?.value),sel=m?m.repertorios:prev;
+ rb.hidden=false;rb.innerHTML=`<fieldset style="border:0;padding:0;margin:0"><legend style="margin-bottom:6px">Repertorio del guion${m?' · la marcha ya existe':''}</legend><p class="mut" style="font-size:13px;margin:0 0 6px">El guion no aparece en Partituras: se guarda en Junta → Dirección musical, dentro de la marcha${m?` «${esc(m.titulo)}»${m.guionId?' (sustituye al guion actual)':''}`:', que se crea con el nombre de la obra'}.</p>${REP.map(r=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" name="up-r" value="${r[0]}"${sel.includes(r[0])?' checked':''}${m?' disabled':''}> ${esc(r[1])}</label>`).join('')}</fieldset>`}
 
 function csv(name,rows){
  const t='﻿'+rows.map(r=>r.map(v=>{const s=String(v??'');return /[;"\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s}).join(';')).join('\r\n');
@@ -1169,7 +1176,8 @@ document.addEventListener('change',e=>{
  if(t.id==='fsel'){if(S.fEd&&S.fEd.dirty&&!confirmarCambio())t.value=fId();else{S.fSel=t.value;S.fEd=null;S.fPick=null;render(true)}}
  if(t.id==='aev'){S.asisEv=t.value;S.asisFiltro='';render(true)}
  if(t.id==='ufiles'){upFiles=[...t.files].map(f=>({f,voz:adivinaVoz(f.name)}));listaUp()}
- if(t.classList.contains('upv'))upFiles[+t.dataset.i].voz=t.value;
+ if(t.classList.contains('upv')){upFiles[+t.dataset.i].voz=t.value;listaUp()}
+ if(t.id==='uobra'&&upFiles.some(x=>x.voz===GUION))listaUp();
 });
 document.addEventListener('submit',async e=>{
  e.preventDefault();const f=e.target;
@@ -1219,10 +1227,17 @@ document.addEventListener('submit',async e=>{
   if(!upFiles.length){toast('Selecciona al menos un archivo');return}
   if(upFiles.some(x=>!x.voz)){toast('Asigna una voz a cada archivo');return}
   const big=upFiles.find(x=>x.f.size>20971520);if(big){toast(big.f.name+' pesa más de 20 MB');return}
-  const btn=$('#upbtn');btn.disabled=true;let ok=0;
+  const gs=upFiles.filter(x=>x.voz===GUION);if(gs.length>1){toast('Solo puede haber un guion por obra');return}
+  let mar=marchaPorTitulo(obra);const reps=[...document.querySelectorAll('[name=up-r]:checked')].map(x=>x.value);
+  if(gs.length&&!mar&&!reps.length){toast('Elige el repertorio del guion');return}
+  const btn=$('#upbtn');btn.disabled=true;let ok=0,okG=0;
   for(const [i,x] of upFiles.entries()){btn.textContent=`Subiendo ${i+1} de ${upFiles.length}…`;
-   try{const fila=await enviar('subirPartitura',{obra,voz:x.voz,nombre:x.f.name,tipo:x.f.type||'application/pdf',datos:await b64(x.f)});S.part[fila.id]={...fila,bytes:+fila.bytes||0};ok++}catch{}}
-  upFiles=[];S.dirty=false;render(true);if(ok)toast(ok===1?'Partitura subida':ok+' partituras subidas');return}
+   try{if(x.voz===GUION){
+     if(!mar){mar=await enviar('guardarMarcha',{marcha:{titulo:obra,compositor:'',repertorios:reps,notas:''}});S.marchas[mar.id]=mar}
+     const m=await enviar('subirGuion',{id:mar.id,nombre:x.f.name,tipo:x.f.type||'application/pdf',datos:await b64(x.f)});S.marchas[m.id]=m;okG++;continue}
+    const fila=await enviar('subirPartitura',{obra,voz:x.voz,nombre:x.f.name,tipo:x.f.type||'application/pdf',datos:await b64(x.f)});S.part[fila.id]={...fila,bytes:+fila.bytes||0};ok++}catch{}}
+  upFiles=[];S.dirty=false;render(true);
+  const msg=[ok?(ok===1?'1 partitura subida':ok+' partituras subidas'):'',okG?'guion guardado en Dirección musical':''].filter(Boolean).join(' y ');if(msg)toast(msg[0].toUpperCase()+msg.slice(1));return}
  if(f.id==='cfgf'){const c={nombre:$('#cf-nombre').value.trim(),subtitulo:$('#cf-sub').value.trim()};S.cfg={...S.cfg,...c};applyCfg();S.dirty=false;render(true);enviar('guardarConfig',{cfg:c},'Ajustes guardados').catch(()=>{});return}
  if(f.id==='gestf'){const em=$('#gest-em').value.trim();S.dirty=false;enviar('gestores',{email:em},'Gestor añadido').then(cargar).catch(()=>{});return}
  if(f.id==='rpf'){const u=f.dataset.u,e=f.querySelector('input[name=rp]:checked').value,t=$('#rp-t').value,m=$('#rp-m').value.trim();const ev=S.asisEv,act=S.ev[ev]?.tipo==='actuacion';const tr=f.querySelector('input[name=rp-tr]:checked')?.value||'',ac=($('#rp-ac')?.value||'').trim();if(e==='no'&&(!t||!m)){toast('Indica el motivo y la explicación');return}if(e==='si'&&act&&!tr){toast('Indica si va en el bus o por sus medios');return}if(e==='si'&&act&&esMenor(u,S.ev[ev].fecha)&&!ac){toast('Indica el nombre del acompañante');return}(S.resp[u]=S.resp[u]||{})[ev]=e==='si'?{e:'si',tr,ac}:{e:'no',t,m};close();render(true);enviar('responderPor',{email:u,eventoId:ev,e,t,m,tr,ac},'Respuesta registrada').catch(()=>{});return}
