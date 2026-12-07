@@ -2,7 +2,7 @@
 // abrirla rápido. Siempre intenta descargar la versión más reciente de la
 // web; solo usa la copia guardada si no hay conexión. Los datos (servidor de
 // Google) nunca se guardan aquí.
-const CACHE = 'amc-v2';
+const CACHE = 'amc-v3';
 const BASICOS = ['./', 'index.html', 'escudo.png', 'manifest.webmanifest', 'iconos/icono-192.png', 'iconos/escudo-cargo.png'];
 
 self.addEventListener('install', e => {
@@ -17,7 +17,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request).then(r => {
+    // «no-cache»: pregunta siempre al servidor si hay versión nueva (sin esperar a que caduque la copia del navegador)
+    fetch(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => {
       if (r.ok) { const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia)); }
       return r;
     }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))

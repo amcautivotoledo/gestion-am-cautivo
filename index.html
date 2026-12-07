@@ -1678,7 +1678,7 @@ async function instalar(){
 }
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instEv=e;const i=$('#inst');if(i)i.innerHTML=bannerInstalar(false);else if(S.loaded)render()});
 window.addEventListener('appinstalled',()=>{instEv=null;toast('App instalada');if(S.loaded)render()});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{});
 
 /* ---------- acceso con Google ---------- */
 const esSesion=t=>/^amc_/.test(t||''); // sesión de código por correo
