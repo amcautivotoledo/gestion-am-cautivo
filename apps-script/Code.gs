@@ -18,7 +18,7 @@ const URL_APP = 'https://amcautivotoledo.github.io/gestion-am-cautivo/';
 const HOJAS = {
   Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono'],
   Gestores: ['email', 'nota'],
-  Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece'],
+  Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece', 'plazo', 'cerrada'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante', 'alojamiento'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida', 'numeros'],
@@ -137,6 +137,7 @@ const ACCIONES = {
   responder: { escribe: true, run: responderComo_ },
   responderPor: { escribe: true, gestor: true, run: responderPor_ },
   guardarEvento: { escribe: true, gestor: true, run: guardarEvento_ },
+  cerrarEvento: { escribe: true, gestor: true, run: cerrarEvento_ },
   borrarEvento: { escribe: true, gestor: true, run: borrarEvento_ },
   marcar: { escribe: true, gestor: true, run: marcar_ },
   subirPartitura: { escribe: true, gestor: true, run: subirPartitura_ },
@@ -362,6 +363,10 @@ function responder_(req, yo) {
   const ev = filas_('Eventos').filter(function (e) { return e.id === req.eventoId; })[0];
   if (!ev) throw new Error('El evento ya no existe');
   const si = req.e === 'si';
+  if (!yo.porGestor && ev.tipo === 'actuacion') {
+    if (ev.cerrada) throw new Error('La convocatoria de esta actuación ya está cerrada. Si hace falta cambiar tu respuesta, avisa a la junta.');
+    if (plazoVencido_(ev)) throw new Error('El plazo para responder a esta actuación ya terminó. Avisa a la junta.');
+  }
   if (!si && !txt_(req.m)) throw new Error('Indica el motivo');
   if (!yo.porGestor && ev.tipo === 'ensayo' && Date.now() > inicioEvento_(ev).getTime() - PLAZO_MIN * 60000) throw new Error('El plazo para responder a este ensayo se cerró ' + PLAZO_MIN + ' minutos antes del inicio. Avisa a la junta.');
   const comp = filas_('Componentes').filter(function (c) { return c.email === yo.email; })[0] || {};
@@ -404,6 +409,46 @@ function ofrece_(e) {
   return ['nada', 'bus', 'bus_aloj'].indexOf(e.ofrece) >= 0 ? e.ofrece : 'bus';
 }
 
+function plazoVencido_(ev) {
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(ev.plazo || '')) return false;
+  return Date.now() > Utilities.parseDate(ev.plazo, 'Europe/Madrid', 'yyyy-MM-dd HH:mm').getTime();
+}
+
+/* Cerrar (o reabrir) la convocatoria de una actuación. Al cerrarla, la app guarda los documentos
+   en Secretaría (asistencia y resumen) y en Protocolo (autobuses y alojamiento). */
+function cerrarEvento_(req) {
+  asegurarNuevas_();
+  const ev = filas_('Eventos').filter(function (e) { return e.id === req.id; })[0];
+  if (!ev) throw new Error('El evento ya no existe');
+  if (ev.tipo !== 'actuacion') throw new Error('Solo se cierran las convocatorias de actuaciones');
+  const cerrada = req.cerrar ? ahora_() : '';
+  upsert_('Eventos', ['id'], { id: ev.id, cerrada: cerrada });
+  return { cerrada: cerrada };
+}
+
+/* Aviso a los gestores cuando termina el plazo de respuesta de una actuación sin cerrar (una vez). */
+function avisosPlazo_() {
+  const props = PropertiesService.getScriptProperties();
+  let dest = null;
+  filas_('Eventos').forEach(function (e) {
+    if (e.tipo !== 'actuacion' || e.cerrada || !plazoVencido_(e)) return;
+    const k = 'plz_' + e.id;
+    if (props.getProperty(k) === e.plazo) return;
+    const t = Utilities.parseDate(e.plazo, 'Europe/Madrid', 'yyyy-MM-dd HH:mm').getTime();
+    if (Date.now() - t > 3 * 864e5) { props.setProperty(k, e.plazo); return; }
+    dest = dest || listaGestores_().map(function (g) { return g.email; }).filter(function (m) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m); });
+    MailApp.sendEmail({
+      to: dest.join(','),
+      subject: 'Ha terminado el plazo de respuesta · ' + (e.titulo || 'Actuación') + ' (' + e.fecha + ')',
+      htmlBody: '<p>Ha terminado el plazo para responder a <b>' + esc_(e.titulo || 'la actuación') + '</b> (' + esc_(fechaLarga_(e)) + ').</p>' +
+        '<p>Entra en la app y pulsa <b>«Cerrar convocatoria»</b> (en la ficha de la actuación, en Asistencia o en Junta → Secretaría y RRSS → Asistencia a actuaciones). ' +
+        'Al cerrarla se guardan los documentos de asistencia en Secretaría y las listas de autobús y alojamiento en Protocolo.</p><p>' + URL_APP + '#asistencia</p>',
+      name: 'AM Cautivo'
+    });
+    props.setProperty(k, e.plazo);
+  });
+}
+
 function guardarEvento_(req) {
   asegurarNuevas_();
   const lista = Array.isArray(req.eventos) ? req.eventos : [req.evento];
@@ -414,7 +459,8 @@ function guardarEvento_(req) {
       titulo: txt_(e.titulo), fecha: e.fecha, hora: txt_(e.hora), horaFin: txt_(e.horaFin), lugar: txt_(e.lugar),
       uniformidad: txt_(e.uniformidad), notas: txt_(e.notas),
       voces: (e.voces || []).filter(function (v) { return VOCES.indexOf(v) >= 0; }).join('|'), creado: e.creado || ahora_(),
-      ofrece: e.tipo === 'actuacion' ? ofrece_({ tipo: 'actuacion', ofrece: e.ofrece }) : ''
+      ofrece: e.tipo === 'actuacion' ? ofrece_({ tipo: 'actuacion', ofrece: e.ofrece }) : '',
+      plazo: e.tipo === 'actuacion' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.plazo || '') ? e.plazo : ''
     };
     upsert_('Eventos', ['id'], fila);
     return fila.id;
@@ -473,7 +519,7 @@ function marcarNumeros_(req) {
 }
 
 /* Columnas añadidas después de crear la hoja: se crean solas, vacías. */
-const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece'], Respuestas: ['alojamiento'] };
+const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento'] };
 function asegurarNuevas_() {
   Object.keys(COLUMNAS_NUEVAS).forEach(function (n) {
     const sh = SpreadsheetApp.getActive().getSheetByName(n);
@@ -663,6 +709,7 @@ function enviarListadosPendientes() {
   try { tareasNocturnas_(); } catch (err) { Logger.log('Tareas nocturnas: ' + err); }
   try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
   try { avisosRRSS_(); } catch (err) { Logger.log('Avisos de RRSS: ' + err); }
+  try { avisosPlazo_(); } catch (err) { Logger.log('Avisos de plazo: ' + err); }
   const ahora = new Date();
   const props = PropertiesService.getScriptProperties();
   filas_('Eventos').forEach(function (e) {

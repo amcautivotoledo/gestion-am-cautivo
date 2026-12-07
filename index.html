@@ -313,7 +313,11 @@ const evEnd=e=>{if(e.horaFin){const d=pdate(e.fecha);const[h,mi]=e.horaFin.split
 const pasado=e=>evEnd(e)<new Date();
 const PLAZO_MIN=30;
 const limite=e=>new Date(evStart(e).getTime()-PLAZO_MIN*60000);
-const cerrado=e=>e.tipo==='ensayo'&&Date.now()>limite(e).getTime();
+// Actuaciones: plazo de respuesta opcional («AAAA-MM-DD HH:MM») y cierre de la convocatoria por un gestor
+const plazoAct=e=>{const m=/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(e?.plazo||'');return m?new Date(m[1]+'T'+m[2]+':00'):null};
+const plazoTxt=e=>{const d=plazoAct(e);return d?`${fCorta(e.plazo.slice(0,10))} a las ${e.plazo.slice(11)}`:''};
+const cerrado=e=>e.tipo==='ensayo'?Date.now()>limite(e).getTime():!!e.cerrada||(!!plazoAct(e)&&Date.now()>plazoAct(e).getTime());
+const fechaHora=t=>{const m=/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/.exec(t||'');return m?`${fCorta(m[1])} a las ${m[2]}`:t||''};
 const hhmm=d=>pad(d.getHours())+':'+pad(d.getMinutes());
 const cap=s=>s.charAt(0).toUpperCase()+s.slice(1);
 const fLarga=s=>pdate(s).toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -382,7 +386,7 @@ function aplicar(d){
 function modal(html){$('#dlg').innerHTML='<button class="x" data-act="close" aria-label="Cerrar">×</button>'+html;$('#ov').classList.add('on');const f=$('#dlg input,#dlg select,#dlg textarea,#dlg .btn');f&&f.focus()}
 function close(){$('#ov').classList.remove('on');$('#dlg').innerHTML=''}
 let askRes=null;
-function ask(msg,ok='Eliminar'){return new Promise(r=>{askRes=r;modal(`<h3>${esc(msg)}</h3><p class="mut">Esta acción no se puede deshacer.</p><div class="acts"><button class="btn ko" data-act="ask-ok">${esc(ok)}</button><button class="btn" data-act="ask-no">Cancelar</button></div>`)})}
+function ask(msg,ok='Eliminar',sub='Esta acción no se puede deshacer.'){return new Promise(r=>{askRes=r;modal(`<h3>${esc(msg)}</h3>${sub?`<p class="mut">${esc(sub)}</p>`:''}<div class="acts"><button class="btn ko" data-act="ask-ok">${esc(ok)}</button><button class="btn" data-act="ask-no">Cancelar</button></div>`)})}
 
 /* ---------- branding ---------- */
 function applyCfg(){
@@ -599,6 +603,7 @@ V.asistencia=()=>{
  const filas=rows.filter(r=>FILT[S.asisFiltro](r.u));
  const nomF={si:'confirman',no:'no asistirán',pe:'sin respuesta',p:'presentes',fj:'faltas o justificadas',bus:'necesitan bus',aloj:'necesitan alojamiento',falta:'respuesta incompleta'}[S.asisFiltro];
  h+=`<div class="pan"><div class="head" style="margin-bottom:8px"><h3>${esc(e.titulo||TIPO[e.tipo])} · ${esc(fLarga(e.fecha))}</h3><div class="sp"></div>${S.gestor?`${e.tipo==='actuacion'?'<button class="btn sm pri" data-act="xlsx">Resumen Excel</button>':''}<button class="btn sm" data-act="bulk-p">Confirmados → presentes</button><button class="btn sm" data-act="csv-asis">Exportar CSV</button>`:''}</div>`;
+ if(e.tipo==='actuacion'&&S.gestor)h+=estadoCierre(e,true);
  if(nomF)h+=`<div class="callout" style="display:flex;align-items:center;gap:10px;margin:0 0 12px">Mostrando solo: <b>${nomF}</b> (${filas.length})<span class="sp" style="flex:1"></span><button class="btn sm" data-act="afiltro" data-f="">Ver todos</button></div>`;
  h+=filas.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th>Respuesta</th><th>Control real</th></tr></thead><tbody>${filas.map(({u,voz})=>{const r=resp(u,e.id);const v=mk[u];return `<tr><td><b>${esc(nombre(u))}</b></td><td>${esc(voz||'—')}</td><td>${r?.e==='si'?`<span class="st si">✓ Asistirá</span>${detResp(r,e)?`<br><span class="mut" style="font-size:14px">${esc(detResp(r,e))}</span>`:''}${faltaResp(r,e)?`<br><span style="font-size:14px;color:var(--wa)">Falta indicar ${faltaResp(r,e)}</span>`:''}`:r?.e==='no'?`<span class="st no">✕ No asistirá</span><br><span class="mut" style="font-size:14px">${esc(r.t||'')}${r.m?': '+esc(r.m):''}</span>`:'<span class="st pe">Sin respuesta</span>'}${S.gestor&&!pasado(e)?`<br><button class="lnk" style="color:var(--mut)" data-act="resp-por" data-u="${esc(u)}">${r?'Cambiar respuesta':'Registrar respuesta'}</button>`:''}</td><td>${S.gestor?`<span class="seg">${[['p','Presente'],['f','Falta'],['j','Justificada']].map(([k,t])=>`<button class="btn sm" data-act="mark" data-u="${esc(u)}" data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join('')}</span>`:`<span class="st ${v==='p'?'si':v==='f'?'no':v==='j'?'pe':'mut'}">${{p:'Presente',f:'Falta',j:'Justificada'}[v]||'Sin marcar'}</span>`}</td></tr>`}).join('')}</tbody></table></div>`:`<p class="mut">${nomF?'Nadie en este grupo.':'No hay componentes convocados con ficha para este evento.'}</p>`;
  h+='</div>';
@@ -649,12 +654,12 @@ const puede=area=>S.gestor||((AREAS.find(a=>a[0]===area)||[,,[]])[2]).includes(c
 const SECS={
  direccion:[['repertorio','Repertorio',vRepertorio],['listados','Listado de ensayos'],['estadistica','Estadísticas de asistencia',vEstad]],
  presidencia:[['presupuestos','Presupuestos'],['contactos','Contactos de hermandades'],['contratos','Contratos firmados']],
- secretaria:[['personal','Listado de personal',vPersonal],['asis-actuaciones','Asistencia a actuaciones'],['solicitudes','Solicitudes de nueva incorporación',vSolicitudes],['estatutos','Estatutos firmados',vEstatutos],['rrss','RRSS (redes sociales)',vRRSS]],
+ secretaria:[['personal','Listado de personal',vPersonal],['asis-actuaciones','Asistencia a actuaciones',vAsisAct],['solicitudes','Solicitudes de nueva incorporación',vSolicitudes],['estatutos','Estatutos firmados',vEstatutos],['rrss','RRSS (redes sociales)',vRRSS]],
  tesoreria:[['movimientos','Ingresos y gastos',vMovimientos],['prevision','Previsión de gastos',vPrevision]],
  uniformidad:[['chaquetas','Chaquetas',vChaquetas],['mantolines','Galas / mantolines',vMantolines],['docs-chaqueta','Documentos de asignación'],['prevision-unif','Previsión de encargo',vPrevUnif]],
  instrumentacion:[['inventario','Instrumentos de la banda',vInstrumentos],['docs-instr','Documentos de asignación'],['prevision-instr','Previsión de compra',vPrevInstr]],
  comunicacion:[['estudios','Estudios de actuaciones'],['equipos','Inventario audiovisual'],['equipo-com','Equipo de comunicación']],
- protocolo:[['logistica','Autobuses y alojamiento',vLogistica],['merchan','Merchandising',vMerchan],['regalos','Regalos protocolarios']]
+ protocolo:[['autobuses','Autobuses',vAutobuses],['alojamiento','Alojamiento',vAlojamiento],['merchan','Merchandising',vMerchan],['regalos','Regalos protocolarios']]
 };
 /* Campos de cada registro: [clave, etiqueta, tipo, obligatorio, se ve en la lista] */
 const SINO='sel:';
@@ -683,7 +688,9 @@ const RCAMPOS={
  carteleria:{c:[['evento','Evento','evento:',1,1],['cantidad','Carteles','num',0,1],['fecha','Fecha de reparto','date',0,1],['distribucion','Dónde se reparten','area',0,1]],f:'Diseño del cartel'},
  merchan:{c:[['tipo','Artículo','text',1,1],['cantidad','Cantidad disponible','num',1,1],['precio','Precio de venta (€)','money',1,1],['obs','Notas (tallas, colores…)','area',0,1]]},
  regalos:{c:[['regalo','Regalo','text',1,1],['cantidad','Cantidad','num',1,1],['ocasion','Para qué actuaciones','text',0,1],['valor','Valor (€)','money',0,1],['obs','Notas','area',0,0]]},
- logistica:{c:[['evento','Actuación','evento:actuacion',1,1],['tipo','Tipo','sel:Autobús|Alojamiento|Otro',1,1],['obs','Detalles','area',0,1]],f:'Documento'}
+ logistica:{c:[['evento','Actuación','evento:actuacion',1,1],['tipo','Tipo','sel:Autobús|Alojamiento|Otro',1,1],['obs','Detalles','area',0,1]],f:'Documento'},
+ autobuses:{c:[['evento','Actuación','evento:actuacion',1,1],['empresa','Empresa','text',1,1],['autobuses','Nº de autobuses','num',0,1],['plazas','Plazas contratadas','num',1,1],['salida','Salida (hora y lugar)','text',0,1],['regreso','Regreso (hora y lugar)','text',0,0],['contacto','Contacto (conductor o empresa)','text',0,0],['importe','Importe (€)','money',0,1],['obs','Notas','area',0,0]],f:'Contrato o presupuesto',t:'importe'},
+ alojamiento:{c:[['evento','Actuación','evento:actuacion',1,1],['establecimiento','Alojamiento','text',1,1],['direccion','Dirección','text',0,0],['entrada','Entrada','date',0,1],['salida','Salida','date',0,1],['habitaciones','Habitaciones','num',0,1],['plazas','Plazas reservadas','num',1,1],['contacto','Contacto','text',0,0],['importe','Importe (€)','money',0,1],['obs','Notas (régimen, horarios…)','area',0,0]],f:'Reserva o contrato',t:'importe'}
 };
 const INSTR=['Trompeta','Corneta','Trombón','Trombón de pistones','Bombardino','Bombardino en Sib','Tuba','Tuba en Sib','Trompa en Fa','Lira','Platillos','Caja','Tambor','Bombo'];
 const fam=v=>/^Trompeta/.test(v||'')?'Trompeta':(v||'');
@@ -918,12 +925,45 @@ function vInstrumentos(){
 function vPrevInstr(){const rs=regs('instrumentacion','prevision-instr');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Instrumentos previstos</span></div><div class="tile"><b>${eur(totalPrev(rs))}</b><span>Coste estimado</span></div></div>`+genLista('instrumentacion','prevision-instr',{titulo:'Previsión de compra',extraCol:['Subtotal',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
 /* ---- Protocolo ---- */
 function vMerchan(){const rs=regs('protocolo','merchan');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Artículos disponibles</span></div><div class="tile"><b>${eur(rs.reduce((s,r)=>s+(+r.d.cantidad||0)*(+r.d.precio||0),0))}</b><span>Valor a precio de venta</span></div></div>`+genLista('protocolo','merchan',{titulo:'Merchandising',extraCol:['Valor',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
-function vLogistica(){
- const prox=evs().filter(e=>e.tipo==='actuacion'&&!pasado(e)).sort((a,b)=>a.fecha.localeCompare(b.fecha));
- let h=`<div class="pan"><h3>Próximas actuaciones: transporte y alojamiento</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Datos de las respuestas de los componentes. El resumen Excel trae el detalle por persona.</p>`;
- h+=prox.length?`<table class="stack"><thead><tr><th>Actuación</th><th class="n">Asisten</th><th class="n">En autobús</th><th class="n">Medios propios</th><th class="n">Alojamiento</th><th class="n">Acompañantes</th><th></th></tr></thead><tbody>${prox.map(e=>{const o=ofrece(e),c=convocados(e),si=c.filter(m=>resp(m.id,e.id)?.e==='si'),bus=si.filter(m=>resp(m.id,e.id).tr==='bus').length,pr=si.filter(m=>resp(m.id,e.id).tr==='propio').length,al=si.filter(m=>resp(m.id,e.id).al==='si').length,ac=si.filter(m=>resp(m.id,e.id).ac).length,fal=si.filter(m=>faltaResp(resp(m.id,e.id),e)).length;return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''} · la banda pone: ${esc(OFRECE_CORTO[o].toLowerCase())}</span>${fal?`<br><span style="font-size:13px;color:var(--wa)">${fal} con la respuesta incompleta</span>`:''}</td><td class="n">${si.length}</td><td class="n">${o==='nada'?'—':`<b>${bus}</b>`}</td><td class="n">${o==='nada'?'—':pr}</td><td class="n">${o==='bus_aloj'?`<b>${al}</b>`:'—'}</td><td class="n">${ac}</td><td><button class="btn sm" data-act="xlsx" data-id="${esc(e.id)}">Resumen Excel</button></td></tr>`}).join('')}</tbody></table>`:'<p class="mut">No hay actuaciones próximas.</p>';
- return h+'</div>'+genLista('protocolo','logistica',{titulo:'Documentos de autobuses y alojamiento',mt:1});
+/* Datos de una actuación a partir de las respuestas */
+function datosAct(evId){const e={id:evId,...S.ev[evId]},ids=cuenta(e).ids,R=u=>resp(u,evId)||{};
+ const ord=(a,b)=>vozOrd(S.mi[a]?.voz)-vozOrd(S.mi[b]?.voz)||nombre(a).localeCompare(nombre(b),'es');
+ const o=ofrece(e),si=ids.filter(u=>R(u).e==='si').sort(ord),no=ids.filter(u=>R(u).e==='no').sort(ord),pe=ids.filter(u=>!resp(u,evId)).sort(ord);
+ const bus=o!=='nada'?si.filter(u=>R(u).tr==='bus'):[],prop=o!=='nada'?si.filter(u=>R(u).tr==='propio'):[],sinTr=o!=='nada'?si.filter(u=>!R(u).tr):[];
+ const aloj=o==='bus_aloj'?si.filter(u=>R(u).al==='si'):[],noAloj=o==='bus_aloj'?si.filter(u=>R(u).al==='no'):[],sinAl=o==='bus_aloj'?si.filter(u=>!R(u).al):[];
+ const ac=l=>l.filter(u=>R(u).ac).length;
+ return {e,o,ids,si,no,pe,bus,prop,sinTr,aloj,noAloj,sinAl,acBus:ac(bus),acAloj:ac(aloj),incomp:si.filter(u=>faltaResp(R(u),e)),R}}
+const regDe=(area,sec,evId)=>regs(area,sec).filter(r=>r.d.evento===evId);
+const docCierre=(area,sec,evId)=>regDe(area,sec,evId).find(r=>r.d.auto==='1');
+const sumaReg=(area,sec,evId,k)=>regDe(area,sec,evId).filter(r=>r.d.auto!=='1').reduce((s,r)=>s+(+r.d[k]||0),0);
+function pillEstado(e){return e.cerrada?`<span class="pill ces">Cerrada · ${esc(fechaHora(e.cerrada))}</span>`:cerrado(e)?'<span class="pill" style="color:var(--wa)">Plazo terminado · falta cerrar</span>':plazoAct(e)?`<span class="pill pro">Abierta hasta el ${esc(plazoTxt(e))}</span>`:'<span class="pill pro">Abierta</span>'}
+function estadoCierre(e,enAsis){const dest=['Secretaría',...(ofrece(e)!=='nada'?['Protocolo → Autobuses']:[]),...(ofrece(e)==='bus_aloj'?['Protocolo → Alojamiento']:[])].join(', ');
+ if(e.cerrada)return `<div class="callout" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px"><span>Convocatoria <b>cerrada</b> el ${esc(fechaHora(e.cerrada))}. Los documentos están en ${esc(dest)}.</span><span class="sp" style="flex:1"></span><button class="btn sm" data-act="cierre-volver" data-id="${esc(e.id)}">Actualizar documentos</button><button class="btn sm" data-act="cierre-abrir" data-id="${esc(e.id)}">Reabrir</button></div>`;
+ return `<div class="callout" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 12px"><span>${cerrado(e)?'<b>El plazo para responder ha terminado.</b> ':plazoAct(e)?`Se puede responder hasta el ${esc(plazoTxt(e))}. `:''}Al cerrar la convocatoria se guardan los documentos en ${esc(dest)}.</span><span class="sp" style="flex:1"></span><button class="btn sm${cerrado(e)?' pri':''}" data-act="cierre" data-id="${esc(e.id)}">Cerrar convocatoria</button></div>`}
+// Actuaciones que se ven en Secretaría y Protocolo: las próximas y las de los últimos 60 días (más las cerradas con documento)
+function actsGestion(filtro){const lim=dkey(new Date(Date.now()-60*864e5));return evs().filter(e=>e.tipo==='actuacion'&&(!filtro||filtro(e))&&(e.fecha>=lim||e.cerrada)).sort((a,b)=>a.fecha.localeCompare(b.fecha))}
+function vAsisAct(){
+ const ed=puede('secretaria'),acts=actsGestion().slice().reverse();
+ let h=`<div class="pan"><h3>Asistencia a actuaciones</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Al cerrar cada convocatoria se guarda aquí el Excel con la asistencia completa y el resumen. Mientras está abierta, los números son en directo.</p>`;
+ h+=acts.length?`<div class="scroll"><table class="stack"><thead><tr><th>Actuación</th><th>Estado</th><th class="n">Asisten</th><th class="n">No asisten</th><th class="n">Sin respuesta</th><th>Documento al cierre</th><th></th></tr></thead><tbody>${acts.map(e=>{const D=datosAct(e.id),dc=docCierre('secretaria','asis-actuaciones',e.id);return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''}</span></td><td>${pillEstado(e)}</td><td class="n"><b>${D.si.length}</b></td><td class="n">${D.no.length}</td><td class="n">${D.pe.length}</td><td>${dc?.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(dc.id)}">Descargar Excel</button>`:'<span class="mut">—</span>'}</td><td style="white-space:nowrap"><button class="btn sm" data-act="xlsx" data-id="${esc(e.id)}">Excel actual</button>${S.gestor&&!e.cerrada?` <button class="btn sm${cerrado(e)?' pri':''}" data-act="cierre" data-id="${esc(e.id)}">Cerrar</button>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay actuaciones recientes ni próximas.</p>';
+ h+='</div>';
+ return h+genLista('secretaria','asis-actuaciones',{titulo:'Otros documentos de asistencia',mt:1,filtro:r=>r.d.auto!=='1'});
 }
+function vAutobuses(){
+ const acts=actsGestion(e=>ofrece(e)!=='nada');
+ let h=`<div class="pan"><h3>Autobuses por actuación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">En directo con las respuestas de los componentes. Los menores cuentan con su acompañante. Al cerrar la convocatoria se guarda aquí el Excel con las listas (con una columna para pasar lista al subir).</p>`;
+ h+=acts.length?`<div class="scroll"><table class="stack"><thead><tr><th>Actuación</th><th class="n">En el bus</th><th class="n">Acompañantes</th><th class="n">Plazas necesarias</th><th class="n">Contratadas</th><th class="n">Por sus medios</th><th></th></tr></thead><tbody>${acts.map(e=>{const D=datosAct(e.id),nec=D.bus.length+D.acBus,con=sumaReg('protocolo','autobuses',e.id,'plazas'),dc=docCierre('protocolo','bus-cierre',e.id);return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''}</span><br>${pillEstado(e)}${D.sinTr.length?`<br><span style="font-size:13px;color:var(--wa)">${D.sinTr.length} sin indicar cómo van</span>`:''}</td><td class="n">${D.bus.length}</td><td class="n">${D.acBus}</td><td class="n"><b>${nec}</b></td><td class="n">${con?`<span style="color:var(${con<nec?'--ko':'--ok'})">${con}</span>`:'<span class="mut">—</span>'}${con&&con<nec?`<br><span style="font-size:12px;color:var(--ko)">faltan ${nec-con}</span>`:''}</td><td class="n">${D.prop.length}</td><td style="white-space:nowrap"><button class="btn sm" data-act="lista-bus" data-id="${esc(e.id)}">Ver listas</button> ${dc?.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(dc.id)}">Excel al cierre</button>`:`<button class="btn sm" data-act="xls-bus" data-id="${esc(e.id)}">Excel</button>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay actuaciones con autobús próximas ni recientes.</p>';
+ h+='</div>'+genLista('protocolo','autobuses',{titulo:'Autobuses contratados',mt:1,filtro:r=>r.d.auto!=='1'});
+ if(regs('protocolo','logistica').some(r=>r.d.tipo!=='Alojamiento'))h+=genLista('protocolo','logistica',{titulo:'Documentos anteriores',mt:1,filtro:r=>r.d.tipo!=='Alojamiento'});
+ return h}
+function vAlojamiento(){
+ const acts=actsGestion(e=>ofrece(e)==='bus_aloj');
+ let h=`<div class="pan"><h3>Alojamiento por actuación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">En directo con las respuestas. Los menores cuentan con su acompañante. Al cerrar la convocatoria se guarda aquí el Excel con la lista de quién se aloja (con una columna para asignar habitación).</p>`;
+ h+=acts.length?`<div class="scroll"><table class="stack"><thead><tr><th>Actuación</th><th class="n">Necesitan</th><th class="n">Acompañantes</th><th class="n">Personas a alojar</th><th class="n">Reservadas</th><th class="n">No necesitan</th><th></th></tr></thead><tbody>${acts.map(e=>{const D=datosAct(e.id),nec=D.aloj.length+D.acAloj,res=sumaReg('protocolo','alojamiento',e.id,'plazas'),dc=docCierre('protocolo','aloj-cierre',e.id);return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''}</span><br>${pillEstado(e)}${D.sinAl.length?`<br><span style="font-size:13px;color:var(--wa)">${D.sinAl.length} sin indicar</span>`:''}</td><td class="n">${D.aloj.length}</td><td class="n">${D.acAloj}</td><td class="n"><b>${nec}</b></td><td class="n">${res?`<span style="color:var(${res<nec?'--ko':'--ok'})">${res}</span>`:'<span class="mut">—</span>'}${res&&res<nec?`<br><span style="font-size:12px;color:var(--ko)">faltan ${nec-res}</span>`:''}</td><td class="n">${D.noAloj.length}</td><td style="white-space:nowrap"><button class="btn sm" data-act="lista-aloj" data-id="${esc(e.id)}">Ver lista</button> ${dc?.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(dc.id)}">Excel al cierre</button>`:`<button class="btn sm" data-act="xls-aloj" data-id="${esc(e.id)}">Excel</button>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay actuaciones con alojamiento próximas ni recientes.</p>';
+ h+='</div>'+genLista('protocolo','alojamiento',{titulo:'Alojamientos reservados',mt:1,filtro:r=>r.d.auto!=='1'});
+ if(regs('protocolo','logistica').some(r=>r.d.tipo==='Alojamiento'))h+=genLista('protocolo','logistica',{titulo:'Documentos anteriores',mt:1,filtro:r=>r.d.tipo==='Alojamiento'});
+ return h}
+function listaPersonas(t,us,D,extra){return `<h3 style="margin:16px 0 6px">${esc(t)} <span class="mut" style="font-weight:400">(${us.length})</span></h3>${us.length?`<table class="stack"><tbody>${us.map((u,i)=>{const r=D.R(u);return `<tr><td class="n" style="width:2em">${i+1}</td><td><b>${esc(nombre(u))}</b>${r.ac?`<br><span class="mut" style="font-size:13px">+ acompañante: ${esc(r.ac)}</span>`:''}</td><td>${esc(S.mi[u]?.voz||'')}</td>${extra?`<td>${extra(u)}</td>`:''}<td>${S.mi[u]?.telefono?`<a href="tel:${esc(S.mi[u].telefono.replace(/\s/g,''))}">${esc(S.mi[u].telefono)}</a>`:''}</td></tr>`}).join('')}</tbody></table>`:'<p class="mut">Nadie.</p>'}`}
 function marchaForm(id,rep,g){
  const m=S.marchas[id]||{titulo:'',compositor:'',repertorios:rep?[rep]:[],notas:''};
  modal(`<h2>${id?'Editar marcha':'Nueva marcha'}</h2><form class="f" id="marf" data-id="${esc(id||'')}"><div class="w"><label for="ma-t">Título</label><input type="text" id="ma-t" required value="${esc(m.titulo)}"></div><div class="w"><label for="ma-c">Compositor</label><input type="text" id="ma-c" value="${esc(m.compositor||'')}"></div><fieldset class="w" style="border:0;padding:0;margin:0"><legend style="margin-bottom:6px">Repertorios (una marcha puede estar en varios)</legend>${REP.map(r=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" name="ma-r" value="${r[0]}"${m.repertorios.includes(r[0])?' checked':''}> ${esc(r[1])}</label>`).join('')}</fieldset><div class="w"><label for="ma-g">Guion (PDF)${m.guionId?` · ahora: ${esc(m.guionNombre||'guion')}`:''}</label><input type="file" id="ma-g" accept="application/pdf,image/*"></div><div class="w"><label for="ma-n">Notas</label><textarea id="ma-n" rows="2">${esc(m.notas||'')}</textarea></div><div class="w acts"><button class="btn pri">Guardar</button>${id?`${m.guionId?`<button type="button" class="btn" data-act="mquitarg" data-id="${esc(id)}">Quitar guion</button>`:''}<button type="button" class="btn ko" data-act="mborrar" data-id="${esc(id)}">Eliminar marcha</button>`:''}</div></form>`);
@@ -972,6 +1012,7 @@ function bloqueResp(e,u,k){
  const estado=r?.e==='si'?`<span class="st si">✓ ${yoMismo?'Asistirás':'Asistirá'}${dr?' · '+esc(dr):''}</span>${fa?` <span class="st pe">Falta indicar ${fa}: pulsa «Asistiré» y complétalo</span>`:''}`:r?.e==='no'?`<span class="st no">✕ ${yoMismo?'No asistirás':'No asistirá'}</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>';
  if(!conv(e,S.mi[u]?.voz||''))return `<div class="pan"><b>${quien}</b><p class="mut" style="margin:6px 0 0">No está convocado a este evento.</p></div>`;
  if(pasado(e)){const v=S.ctl[e.id]?.[u];return `<div class="pan"><b>${quien}</b><p class="mut" style="margin:6px 0 0">Evento finalizado${v?' · registrado como '+({p:'presente',f:'falta',j:'falta justificada'}[v]):''}.</p></div>`}
+ if(cerrado(e)&&e.tipo==='actuacion')return `<div class="pan"><b>${quien}:</b> ${estado.replace('pendiente','sin respuesta')}<p class="mut" style="margin:8px 0 0">${e.cerrada?'La convocatoria está cerrada.':'El plazo para responder terminó el '+esc(plazoTxt(e))+'.'} Si hace falta cambiar la respuesta, avisa a la junta.</p></div>`;
  if(cerrado(e))return `<div class="pan"><b>${quien}:</b> ${estado.replace('pendiente','sin respuesta')}<p class="mut" style="margin:8px 0 0">El plazo para responder se cerró a las ${hhmm(limite(e))}, ${PLAZO_MIN} minutos antes del ensayo. Si hace falta cambiar la respuesta, avisa a la junta.</p></div>`;
  const acDef=!yoMismo?(S.mi[u]?.tutorNombre||(S.esComp?nombre(S.uid):'')):'';
  return `<div class="pan"><b>${quien}:</b> ${estado}
@@ -983,8 +1024,10 @@ function openEv(id){
  let h=`<div style="display:flex;align-items:flex-start;gap:10px"><div style="flex:1;min-width:0"><span class="tag t-${esc(e.tipo)}">${esc(TIPO[e.tipo]||'Evento')}</span><h2>${esc(e.titulo||TIPO[e.tipo])}</h2></div>${S.gestor?`<button class="btn sm lapiz" data-act="edit-ev" data-id="${esc(id)}" title="Editar convocatoria" style="margin-top:28px">${ICO_LAPIZ} Editar</button>`:''}</div><dl class="kv"><dt>Fecha</dt><dd>${esc(cap(fLarga(e.fecha)))}</dd><dt>Hora</dt><dd>${esc(e.hora||'—')}${e.horaFin?' – '+esc(e.horaFin):''}</dd>${e.lugar?`<dt>Lugar</dt><dd>${esc(e.lugar)}</dd>`:''}${e.uniformidad?`<dt>Uniformidad</dt><dd>${esc(e.uniformidad)}</dd>`:''}${e.tipo==='actuacion'?`<dt>La banda pone</dt><dd>${esc(OFRECE_CORTO[ofrece(e)])}</dd>`:''}<dt>Convoca a</dt><dd>${Array.isArray(e.voces)&&e.voces.length?esc(e.voces.join(', ')):'Toda la agrupación'}</dd>${e.notas?`<dt>Notas</dt><dd style="white-space:pre-line">${esc(e.notas)}</dd>`:''}</dl>`;
  const ps=P();
  if(e.tipo==='ensayo'&&!pasado(e)&&!cerrado(e)&&ps.some(u=>conv(e,S.mi[u]?.voz||'')))h+=`<p class="mut" style="margin:0 0 8px;font-size:14px">Se puede responder hasta el ${esc(fCorta(dkey(limite(e))))} a las ${hhmm(limite(e))}.</p>`;
+ if(e.tipo==='actuacion'&&plazoAct(e)&&!cerrado(e)&&ps.some(u=>conv(e,S.mi[u]?.voz||'')))h+=`<p class="mut" style="margin:0 0 8px;font-size:14px">Se puede responder hasta el ${esc(plazoTxt(e))}.</p>`;
  if(ps.length)h+=ps.map((u,k)=>bloqueResp(e,u,k)).join('');
  if(S.junta&&!S.gestor)h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Ver asistencia</button></div></div>`;
+ if(S.gestor&&e.tipo==='actuacion')h+=estadoCierre(e);
  if(S.gestor){h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button>${e.tipo==='actuacion'?`<button class="btn" data-act="xlsx" data-id="${esc(id)}">Resumen Excel</button>`:`<button class="btn" data-act="listado" data-id="${esc(id)}">Enviar listado a Dirección Musical</button>`}<button class="btn" data-act="edit-ev" data-id="${esc(id)}">${ICO_LAPIZ} Editar convocatoria</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
  modal(h);
 }
@@ -994,7 +1037,7 @@ function openEvForm(id,fecha){
  const vs=Array.isArray(e.voces)?e.voces:[];
  const of=ofrece({...e,tipo:'actuacion'}),hayConf=!!id&&Object.values(S.resp).some(x=>x[id]?.e==='si');
  modal(`<h2>${id?'Editar convocatoria':'Nueva convocatoria'}</h2><form class="f" id="evf" data-id="${esc(id||'')}" style="margin-top:14px"><div class="w"><fieldset><legend>Tipo</legend><div class="radios"><label><input type="radio" name="tipo" value="ensayo"${e.tipo!=='actuacion'?' checked':''}> Ensayo</label><label><input type="radio" name="tipo" value="actuacion"${e.tipo==='actuacion'?' checked':''}> Actuación</label></div></fieldset></div>
- <div class="w" id="ev-of"${e.tipo==='actuacion'?'':' hidden'}><fieldset><legend>¿Qué pone la banda?</legend><div class="ofrece">${OFRECE.map(([k,t,d])=>`<label class="ofc"><input type="radio" name="ofrece" value="${k}"${of===k?' checked':''}><span><b>${esc(t)}</b><small>${esc(d)}</small></span></label>`).join('')}</div>${hayConf?'<p class="mut" style="font-size:13px;margin:8px 0 0">Si añades autobús o alojamiento, a quienes ya confirmaron les saldrá un aviso para completar su respuesta.</p>':''}</fieldset></div>
+ <div class="w" id="ev-of"${e.tipo==='actuacion'?'':' hidden'}><fieldset><legend>¿Qué pone la banda?</legend><div class="ofrece">${OFRECE.map(([k,t,d])=>`<label class="ofc"><input type="radio" name="ofrece" value="${k}"${of===k?' checked':''}><span><b>${esc(t)}</b><small>${esc(d)}</small></span></label>`).join('')}</div>${hayConf?'<p class="mut" style="font-size:13px;margin:8px 0 0">Si añades autobús o alojamiento, a quienes ya confirmaron les saldrá un aviso para completar su respuesta.</p>':''}</fieldset><div class="f" style="margin-top:10px"><div><label for="ev-pf">Plazo para responder (opcional)</label><input type="date" id="ev-pf" value="${esc((e.plazo||'').slice(0,10))}"></div><div><label for="ev-ph">Hasta las</label><input type="time" id="ev-ph" value="${esc((e.plazo||'').slice(11)||'23:59')}"></div></div><p class="mut" style="font-size:13px;margin:4px 0 0">Al terminar el plazo nadie puede responder ya y se avisa por correo para cerrar la convocatoria y volcar los documentos a Secretaría y Protocolo.</p></div>
  <div class="w"><label for="ev-tit">Título</label><input type="text" id="ev-tit" value="${esc(e.titulo||'')}" placeholder="Ensayo general, Procesión del Domingo de Ramos…"></div>
  <div><label for="ev-f">Fecha *</label><input type="date" id="ev-f" required value="${esc(e.fecha||'')}"></div><div><label for="ev-l">Lugar</label><input type="text" id="ev-l" value="${esc(e.lugar||'')}"></div>
  <div><label for="ev-h">Hora de inicio</label><input type="time" id="ev-h" value="${esc(e.hora||'')}"></div><div><label for="ev-hf">Hora de fin</label><input type="time" id="ev-hf" value="${esc(e.horaFin||'')}"></div>
@@ -1228,70 +1271,91 @@ function fAuto(){
 }
 /* ---------- resumen Excel de una actuación ---------- */
 function cargarExcelJS(){return window.ExcelJS?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
-async function resumenExcel(evId){
- const ev=S.ev[evId];if(!ev)return;
- toast('Preparando el Excel…');
- try{await cargarExcelJS()}catch{toast('No se pudo cargar el generador de Excel. Comprueba la conexión.');return}
- const e={id:evId,...ev},ids=cuenta(e).ids;
- const ord=(a,b)=>vozOrd(S.mi[a]?.voz)-vozOrd(S.mi[b]?.voz)||nombre(a).localeCompare(nombre(b),'es');
- const si=ids.filter(u=>resp(u,evId)?.e==='si').sort(ord),no=ids.filter(u=>resp(u,evId)?.e==='no').sort(ord),pe=ids.filter(u=>!resp(u,evId)).sort(ord);
- const o=ofrece(e),conTr=o!=='nada',conAl=o==='bus_aloj';
- const bus=conTr?si.filter(u=>resp(u,evId).tr==='bus'):[],prop=conTr?si.filter(u=>resp(u,evId).tr==='propio'):[],aloj=conAl?si.filter(u=>resp(u,evId).al==='si'):[],incomp=si.filter(u=>faltaResp(resp(u,evId),e));
- const tel=u=>S.mi[u]?.telefono||'';
- const wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
- const ws=wb.addWorksheet('Resumen',{pageSetup:{paperSize:9,orientation:conAl?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
- // Columnas según lo que pone la banda: transporte y alojamiento solo cuando se preguntan
- const COLS=[['Nº',5],['Nombre y apellidos',32],['Voz',20],...(conTr?[['Transporte',20]]:[]),...(conAl?[['Alojamiento',16]]:[]),['Acompañante (menores)',30],['Teléfono',16]];
- const NC=COLS.length;ws.columns=COLS.map(c=>({width:c[1]}));
- const F='Arial',dark='FF181A1F',light='FFF3F4F6',line={style:'thin',color:{argb:'FFD0D3D8'}};
- let r=1;
+/* ---------- Excel de actuaciones ---------- */
+function hojaXls(wb,nombreHoja,cols,apaisada){
+ const ws=wb.addWorksheet(nombreHoja,{pageSetup:{paperSize:9,orientation:apaisada?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+ const NC=cols.length;ws.columns=cols.map(c=>({width:c[1]}));
+ const F='Arial',dark='FF181A1F',light='FFF3F4F6',line={style:'thin',color:{argb:'FFD0D3D8'}};let r=1;
  const fila=(vals,o2={})=>{const row=ws.getRow(r++);vals.forEach((v,i)=>{const c=row.getCell(i+1);c.value=v;c.font={name:F,size:o2.size||11,bold:!!o2.bold,color:o2.color?{argb:o2.color}:undefined};if(o2.fill)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:o2.fill}};if(o2.border)c.border={top:line,bottom:line,left:line,right:line};c.alignment={vertical:'middle',wrapText:true}});return row};
  const pad=v=>{const a=[...v];while(a.length<NC)a.push('');return a};
- const titulo=(t)=>{const row=fila(pad([t]),{bold:true,color:light,fill:dark,size:12});ws.mergeCells(r-1,1,r-1,NC);row.height=22};
- const cab=(vals)=>fila(pad(vals),{bold:true,fill:'FFE5E7EB',border:true});
- const nota=(t,color='FF6B7280',size)=>{fila(['',t],{color,size});ws.mergeCells(r-1,2,r-1,NC)};
- const vacio=t=>nota(t);
- // Fila de persona: Nº, nombre, voz, [transporte], [alojamiento], acompañante, teléfono
- const persona=(i,u,x)=>fila([i+1,nombre(u),S.mi[u]?.voz||'',...(conTr?[TR[x?.tr]||(faltaResp(x,e)?'Sin indicar':'')]:[]),...(conAl?[x?.al==='si'?'Sí':x?.al==='no'?'No':'Sin indicar']:[]),x?.ac||'',tel(u)],{border:true});
- fila([(S.cfg.nombre||'Agrupación Musical Cautivo')+' · '+(e.titulo||TIPO[e.tipo])],{bold:true,size:16});ws.mergeCells(1,1,1,NC);
- fila([cap(fLarga(e.fecha))+(e.hora?' · '+e.hora+(e.horaFin?'–'+e.horaFin:''):'')]);ws.mergeCells(2,1,2,NC);
- fila([[e.lugar?'Lugar: '+e.lugar:'',e.uniformidad?'Uniformidad: '+e.uniformidad:'','La banda pone: '+OFRECE_CORTO[o].toLowerCase()].filter(Boolean).join(' · ')]);ws.mergeCells(3,1,3,NC);
- r++;
- fila(['','Convocados',ids.length],{bold:true});fila(['','Asisten',si.length]);
- if(conTr){fila(['','  · Bus de la banda',bus.length]);fila(['','  · Por sus medios',prop.length])}
- if(conAl){fila(['','  · Necesitan alojamiento',aloj.length]);fila(['','  · No necesitan alojamiento',si.filter(u=>resp(u,evId).al==='no').length])}
- if(incomp.length)fila(['','  · Con la respuesta incompleta',incomp.length],{color:'FFB45309'});
- fila(['','No asisten',no.length]);fila(['','Sin respuesta',pe.length]);
- nota('Resumen generado el '+new Date().toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}),'FF6B7280',9);
- r++;
- titulo(`ASISTEN (${si.length})`);cab(COLS.map(c=>c[0]));
- si.forEach((u,i)=>persona(i,u,resp(u,evId)));if(!si.length)vacio('Nadie ha confirmado todavía.');
- if(conTr){r++;
-  const conAc=bus.filter(u=>resp(u,evId).ac).length;
-  titulo(`NECESITAN BUS (${bus.length})`);cab(COLS.map(c=>c[0]));
-  bus.forEach((u,i)=>persona(i,u,resp(u,evId)));if(!bus.length)vacio('Nadie necesita bus.');
-  if(conAc)nota(conAc===1?'1 de ellos es menor y lleva acompañante.':`${conAc} de ellos son menores y llevan acompañante.`)}
- if(conAl){r++;
-  const conAc=aloj.filter(u=>resp(u,evId).ac).length;
-  titulo(`NECESITAN ALOJAMIENTO (${aloj.length}${conAc?' + '+conAc+' acompañante'+(conAc===1?'':'s'):''})`);cab(COLS.map(c=>c[0]));
-  aloj.forEach((u,i)=>persona(i,u,resp(u,evId)));if(!aloj.length)vacio('Nadie necesita alojamiento.');
-  if(conAc)nota(conAc===1?'1 de ellos es menor: cuenta también con su acompañante.':`${conAc} de ellos son menores: cuenta también con sus acompañantes.`)}
- if(incomp.length){r++;
-  titulo(`RESPUESTA INCOMPLETA (${incomp.length})`);cab(COLS.map(c=>c[0]));
-  incomp.forEach((u,i)=>persona(i,u,resp(u,evId)));nota('Confirmaron antes de que se añadiera el autobús o el alojamiento. Pídeles que completen la respuesta en la app.')}
- r++;
- titulo(`NO ASISTEN (${no.length})`);cab(['Nº','Nombre y apellidos','Voz','Motivo','Explicación']);
- no.forEach((u,i)=>{const x=resp(u,evId);const row=fila([i+1,nombre(u),S.mi[u]?.voz||'',x.t||'',x.m||''],{border:true});if(NC>5)ws.mergeCells(r-1,5,r-1,NC)});if(!no.length)vacio('Nadie ha comunicado ausencia.');
- r++;
- titulo(`SIN RESPUESTA (${pe.length})`);cab(pad(['Nº','Nombre y apellidos','Voz']).map((v,i)=>i===NC-1?'Teléfono':v));
- pe.forEach((u,i)=>{const v=pad([i+1,nombre(u),S.mi[u]?.voz||'']);v[NC-1]=tel(u);fila(v,{border:true})});if(!pe.length)vacio('Han respondido todos.');
- ws.views=[{showGridLines:false}];
- const buf=await wb.xlsx.writeBuffer();
- const nom=`Resumen ${e.fecha} ${(e.titulo||TIPO[e.tipo]||'evento')}`.replace(/[^\p{L}\p{N} ._-]/gu,'').slice(0,80)+'.xlsx';
- const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=nom;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);
- toast('Excel descargado');
-}
-
+ const linea=(t,o2)=>{fila([t],o2);ws.mergeCells(r-1,1,r-1,NC)};
+ return {ws,NC,fila,pad,linea,
+  titulo:t=>{const row=fila(pad([t]),{bold:true,color:light,fill:dark,size:12});ws.mergeCells(r-1,1,r-1,NC);row.height=22},
+  cab:v=>fila(pad(v||cols.map(c=>c[0])),{bold:true,fill:'FFE5E7EB',border:true}),
+  nota:(t,color='FF6B7280',size)=>{fila(['',t],{color,size});ws.mergeCells(r-1,2,r-1,NC)},
+  dato:(k,v,o2)=>fila(['',k,v],o2),
+  salto:()=>{r++},
+  fin:()=>{ws.views=[{showGridLines:false}]},
+  cabAct:(e,sub)=>{linea((S.cfg.nombre||'Agrupación Musical Cautivo')+' · '+(e.titulo||TIPO[e.tipo])+(sub?' · '+sub:''),{bold:true,size:16});linea(cap(fLarga(e.fecha))+(e.hora?' · '+e.hora+(e.horaFin?'–'+e.horaFin:''):''));linea([e.lugar?'Lugar: '+e.lugar:'',e.uniformidad?'Uniformidad: '+e.uniformidad:'','La banda pone: '+OFRECE_CORTO[ofrece(e)].toLowerCase()].filter(Boolean).join(' · '));r++},
+  generado:()=>{fila(['','Generado el '+new Date().toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})],{color:'FF6B7280',size:9});ws.mergeCells(r-1,2,r-1,NC)}}}
+const nomXls=(e,t)=>`${t} ${e.fecha} ${(e.titulo||TIPO[e.tipo]||'actuación')}`.replace(/[^\p{L}\p{N} ._-]/gu,'').slice(0,90)+'.xlsx';
+const tel=u=>S.mi[u]?.telefono||'';
+function libroResumen(evId){
+ const D=datosAct(evId),e=D.e,conTr=D.o!=='nada',conAl=D.o==='bus_aloj',R=D.R;
+ const wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
+ const COLS=[['Nº',5],['Nombre y apellidos',32],['Voz',20],...(conTr?[['Transporte',20]]:[]),...(conAl?[['Alojamiento',16]]:[]),['Acompañante (menores)',30],['Teléfono',16]];
+ const X=hojaXls(wb,'Resumen',COLS,conAl),NC=X.NC;
+ const persona=(i,u)=>{const x=R(u);X.fila([i+1,nombre(u),S.mi[u]?.voz||'',...(conTr?[TR[x.tr]||(faltaResp(x,e)?'Sin indicar':'')]:[]),...(conAl?[x.al==='si'?'Sí':x.al==='no'?'No':'Sin indicar']:[]),x.ac||'',tel(u)],{border:true})};
+ X.cabAct(e,'Asistencia');
+ X.dato('Convocados',D.ids.length,{bold:true});X.dato('Asisten',D.si.length);
+ if(conTr){X.dato('  · Bus de la banda',D.bus.length);X.dato('  · Por sus medios',D.prop.length)}
+ if(conAl){X.dato('  · Necesitan alojamiento',D.aloj.length);X.dato('  · No necesitan alojamiento',D.noAloj.length)}
+ if(D.incomp.length)X.dato('  · Con la respuesta incompleta',D.incomp.length,{color:'FFB45309'});
+ X.dato('No asisten',D.no.length);X.dato('Sin respuesta',D.pe.length);X.generado();X.salto();
+ X.titulo(`ASISTEN (${D.si.length})`);X.cab();D.si.forEach((u,i)=>persona(i,u));if(!D.si.length)X.nota('Nadie ha confirmado.');
+ if(D.incomp.length){X.salto();X.titulo(`RESPUESTA INCOMPLETA (${D.incomp.length})`);X.cab();D.incomp.forEach((u,i)=>persona(i,u));X.nota('Confirmaron antes de que se añadiera el autobús o el alojamiento.')}
+ X.salto();X.titulo(`NO ASISTEN (${D.no.length})`);X.cab(['Nº','Nombre y apellidos','Voz','Motivo','Explicación']);
+ D.no.forEach((u,i)=>{const x=R(u);X.fila([i+1,nombre(u),S.mi[u]?.voz||'',x.t||'',x.m||''],{border:true});if(NC>5)X.ws.mergeCells(X.ws.lastRow.number,5,X.ws.lastRow.number,NC)});if(!D.no.length)X.nota('Nadie ha comunicado ausencia.');
+ X.salto();X.titulo(`SIN RESPUESTA (${D.pe.length})`);const cp=X.pad(['Nº','Nombre y apellidos','Voz']);cp[NC-1]='Teléfono';X.cab(cp);
+ D.pe.forEach((u,i)=>{const v=X.pad([i+1,nombre(u),S.mi[u]?.voz||'']);v[NC-1]=tel(u);X.fila(v,{border:true})});if(!D.pe.length)X.nota('Han respondido todos.');
+ X.fin();return {wb,nom:nomXls(e,'Resumen'),D}}
+function libroBus(evId){
+ const D=datosAct(evId),e=D.e,R=D.R,wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
+ const X=hojaXls(wb,'Autobuses',[['Nº',5],['Nombre y apellidos',32],['Voz',18],['Acompañante (menores)',28],['Teléfono',15],['Control',10]]);
+ const persona=(i,u)=>{const x=R(u);X.fila([i+1,nombre(u),S.mi[u]?.voz||'',x.ac||'',tel(u),''],{border:true})};
+ const con=sumaReg('protocolo','autobuses',evId,'plazas'),nec=D.bus.length+D.acBus;
+ X.cabAct(e,'Autobuses');
+ X.dato('Componentes en el bus',D.bus.length);X.dato('Acompañantes en el bus',D.acBus);X.dato('Plazas necesarias',nec,{bold:true});
+ if(con)X.dato('Plazas contratadas',con,con<nec?{color:'FFB91C1C',bold:true}:{});
+ X.dato('Van por sus medios',D.prop.length);if(D.sinTr.length)X.dato('Sin indicar cómo van',D.sinTr.length,{color:'FFB45309'});X.generado();X.salto();
+ X.titulo(`EN EL BUS DE LA BANDA (${D.bus.length}${D.acBus?' + '+D.acBus+' acompañante'+(D.acBus===1?'':'s'):''})`);X.cab();D.bus.forEach((u,i)=>persona(i,u));if(!D.bus.length)X.nota('Nadie va en el bus.');else X.nota('Columna «Control»: para marcar a cada uno al subir al autobús.');
+ X.salto();X.titulo(`POR SUS MEDIOS (${D.prop.length})`);X.cab();D.prop.forEach((u,i)=>persona(i,u));if(!D.prop.length)X.nota('Nadie va por sus medios.');
+ if(D.sinTr.length){X.salto();X.titulo(`SIN INDICAR CÓMO VAN (${D.sinTr.length})`);X.cab();D.sinTr.forEach((u,i)=>persona(i,u))}
+ X.fin();return {wb,nom:nomXls(e,'Autobuses'),D}}
+function libroAloj(evId){
+ const D=datosAct(evId),e=D.e,R=D.R,wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
+ const X=hojaXls(wb,'Alojamiento',[['Nº',5],['Nombre y apellidos',32],['Voz',18],['Edad',7],['Acompañante (menores)',28],['Teléfono',15],['Habitación',12]]);
+ const persona=(i,u)=>{const x=R(u);X.fila([i+1,nombre(u),S.mi[u]?.voz||'',edadEn(S.mi[u]?.nacimiento,e.fecha)??'',x.ac||'',tel(u),''],{border:true})};
+ const res=sumaReg('protocolo','alojamiento',evId,'plazas'),nec=D.aloj.length+D.acAloj;
+ X.cabAct(e,'Alojamiento');
+ X.dato('Necesitan alojamiento',D.aloj.length);X.dato('Acompañantes',D.acAloj);X.dato('Personas a alojar',nec,{bold:true});
+ if(res)X.dato('Plazas reservadas',res,res<nec?{color:'FFB91C1C',bold:true}:{});
+ X.dato('No necesitan alojamiento',D.noAloj.length);if(D.sinAl.length)X.dato('Sin indicar',D.sinAl.length,{color:'FFB45309'});X.generado();X.salto();
+ X.titulo(`NECESITAN ALOJAMIENTO (${D.aloj.length}${D.acAloj?' + '+D.acAloj+' acompañante'+(D.acAloj===1?'':'s'):''})`);X.cab();D.aloj.forEach((u,i)=>persona(i,u));if(!D.aloj.length)X.nota('Nadie necesita alojamiento.');else X.nota('Columna «Habitación»: para el reparto de habitaciones.');
+ X.salto();X.titulo(`NO NECESITAN (${D.noAloj.length})`);X.cab();D.noAloj.forEach((u,i)=>persona(i,u));if(!D.noAloj.length)X.nota('—');
+ if(D.sinAl.length){X.salto();X.titulo(`SIN INDICAR (${D.sinAl.length})`);X.cab();D.sinAl.forEach((u,i)=>persona(i,u))}
+ X.fin();return {wb,nom:nomXls(e,'Alojamiento'),D}}
+const XLSX_T='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function descargarLibro(fn,evId){if(!S.ev[evId])return;toast('Preparando el Excel…');try{await cargarExcelJS()}catch{toast('No se pudo cargar el generador de Excel. Comprueba la conexión.');return}
+ const {wb,nom}=fn(evId),buf=await wb.xlsx.writeBuffer();
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:XLSX_T}));a.download=nom;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1500);toast('Excel descargado')}
+const resumenExcel=evId=>descargarLibro(libroResumen,evId);
+// Guarda (o sustituye) el documento de cierre de una actuación en un apartado de la junta
+async function guardarDocCierre(area,sec,evId,datos,libro){const prev=docCierre(area,sec,evId),buf=await libro.wb.xlsx.writeBuffer();
+ const r=await api('guardarRegistro',{area,sec,id:prev?.id||'',datos:{evento:evId,eventoTxt:evNom(evId),auto:'1',...datos},archivo:{nombre:libro.nom,tipo:XLSX_T,datos:await b64(new Blob([buf]))}});S.reg[r.id]=r}
+async function volcarCierre(evId){const e=S.ev[evId],o=ofrece(e);
+ const L=libroResumen(evId),D=L.D,cuando=fechaHora(e.cerrada);
+ await guardarDocCierre('secretaria','asis-actuaciones',evId,{obs:`Cerrada el ${cuando}. Asisten ${D.si.length}${o!=='nada'?` (bus ${D.bus.length}, por sus medios ${D.prop.length})`:''} · No asisten ${D.no.length} · Sin respuesta ${D.pe.length}`,asisten:String(D.si.length),noAsisten:String(D.no.length),sinRespuesta:String(D.pe.length)},L);
+ if(o!=='nada')await guardarDocCierre('protocolo','bus-cierre',evId,{enBus:String(D.bus.length),acompanantes:String(D.acBus),plazas:String(D.bus.length+D.acBus),propios:String(D.prop.length)},libroBus(evId));
+ if(o==='bus_aloj')await guardarDocCierre('protocolo','aloj-cierre',evId,{necesitan:String(D.aloj.length),acompanantes:String(D.acAloj),personas:String(D.aloj.length+D.acAloj),noNecesitan:String(D.noAloj.length)},libroAloj(evId))}
+async function cerrarConv(evId,soloDocs){const e=S.ev[evId];if(!e||e.tipo!=='actuacion')return;const o=ofrece(e);
+ const dest=['Secretaría (asistencia y resumen)',...(o!=='nada'?['Protocolo → Autobuses']:[]),...(o==='bus_aloj'?['Protocolo → Alojamiento']:[])].join(', ');
+ if(!soloDocs&&!await ask(`¿Cerrar la convocatoria de «${e.titulo||'Actuación'}»?`,'Cerrar convocatoria',`Ya nadie podrá responder (la junta sí puede corregir respuestas). Se guardarán los documentos en ${dest}. Se puede reabrir.`))return;
+ try{await cargarExcelJS()}catch{toast('No se pudo cargar el generador de Excel. Comprueba la conexión.');return}
+ toast(soloDocs?'Actualizando los documentos…':'Cerrando la convocatoria…');
+ try{if(!soloDocs){const r=await qApi('cerrarEvento',{id:evId,cerrar:true});e.cerrada=r.cerrada}
+  await volcarCierre(evId);close();render(true);toast(soloDocs?'Documentos actualizados':'Convocatoria cerrada. Documentos guardados en '+dest)}
+ catch(err){toast(errMsg(err));render(true)}}
 /* ---------- events ---------- */
 document.addEventListener('click',async ev=>{
  if(S.view==='formacion'&&S.gestor&&ev.target.closest('svg.fsvg')){const st=ev.target.closest('[data-seat]');if(st){fTocarSitio(st.getAttribute('data-seat'));return}}
@@ -1321,6 +1385,12 @@ document.addEventListener('click',async ev=>{
   close();render(true);enviar('responder',{eventoId:id,e:'si',para:u},u===S.uid?'Asistencia confirmada':'Asistencia de '+nomCorto(u)+' confirmada').catch(()=>{});return}
  if(a==='si-form'||a==='no-form'){const k=b.dataset.k;document.querySelectorAll('#dlg form.sif,#dlg form.nof').forEach(x=>x.hidden=true);const f=$(`#${a==='si-form'?'sif':'nof'}-${k}`);if(f){f.hidden=false;const c=f.querySelector('select,input');c&&c.focus()}return}
  if(a==='xlsx'){resumenExcel(id||S.asisEv);return}
+ if(a==='xls-bus'){descargarLibro(libroBus,id);return}
+ if(a==='xls-aloj'){descargarLibro(libroAloj,id);return}
+ if(a==='cierre'){cerrarConv(id);return}
+ if(a==='cierre-volver'){cerrarConv(id,true);return}
+ if(a==='cierre-abrir'){if(!await ask('¿Reabrir la convocatoria?','Reabrir','Se podrá volver a responder. Los documentos guardados se quedan; al cerrarla otra vez se sustituyen por los nuevos.'))return;try{await qApi('cerrarEvento',{id,cerrar:false});S.ev[id].cerrada='';close();render(true);toast('Convocatoria reabierta')}catch(err){toast(errMsg(err))}return}
+ if(a==='lista-bus'||a==='lista-aloj'){const D=datosAct(id),e=D.e;modal(`<h2>${esc(e.titulo||'Actuación')}</h2><p class="mut">${esc(cap(fLarga(e.fecha)))}${e.lugar?' · '+esc(e.lugar):''} · ${pillEstado(e)}</p>${a==='lista-bus'?listaPersonas(`En el bus de la banda · ${D.bus.length+D.acBus} plazas`,D.bus,D)+listaPersonas('Por sus medios',D.prop,D)+(D.sinTr.length?listaPersonas('Sin indicar cómo van',D.sinTr,D):''):listaPersonas(`Necesitan alojamiento · ${D.aloj.length+D.acAloj} personas`,D.aloj,D,u=>{const ed=edadEn(S.mi[u]?.nacimiento,e.fecha);return ed!=null&&ed<18?`<span class="pill pro" style="font-size:12px">${ed} años</span>`:''})+listaPersonas('No necesitan',D.noAloj,D)+(D.sinAl.length?listaPersonas('Sin indicar',D.sinAl,D):'')}<div class="acts" style="margin-top:14px"><button class="btn" data-act="${a==='lista-bus'?'xls-bus':'xls-aloj'}" data-id="${esc(id)}">Descargar Excel</button></div>`);return}
  if(a==='listado'){if(!await ask('¿Enviar ahora el listado en PDF a Dirección Musical?','Enviar'))return;toast('Enviando listado…');enviar('enviarListado',{id}).then(r=>toast('Listado enviado a '+(r?.enviadoA||[]).join(', '))).catch(()=>{});return}
  if(a==='del-ev'){if(!await ask('¿Eliminar este evento?'))return;delete S.ev[id];render(true);enviar('borrarEvento',{id},'Evento eliminado').catch(()=>{});return}
  if(a==='ir-asis'){S.asisEv=id;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}
@@ -1475,6 +1545,8 @@ document.addEventListener('submit',async e=>{
   if(!all&&!vs.length){toast('Elige al menos una voz o toda la agrupación');return}
   const base={tipo:f.querySelector('input[name=tipo]:checked').value,titulo:g('#ev-tit'),fecha:g('#ev-f'),hora:g('#ev-h'),horaFin:g('#ev-hf'),lugar:g('#ev-l'),uniformidad:g('#ev-u'),notas:g('#ev-n'),voces:vs};
   base.ofrece=base.tipo==='actuacion'?(f.querySelector('input[name=ofrece]:checked')?.value||'bus'):'';
+  const pf=$('#ev-pf')?.value||'';base.plazo=base.tipo==='actuacion'&&pf?pf+' '+($('#ev-ph')?.value||'23:59'):'';
+  if(base.plazo&&base.plazo.slice(0,10)>base.fecha){toast('El plazo para responder no puede ser después de la actuación');return}
   if(!base.fecha){toast('Indica la fecha');return}
   const fechas=[base.fecha];const rep=!id&&$('#ev-rep')?.value;
   if(rep){let d=pdate(base.fecha);const fin=pdate(rep);for(let i=0;i<60;i++){d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+7);if(d>fin)break;fechas.push(dkey(d))}}
