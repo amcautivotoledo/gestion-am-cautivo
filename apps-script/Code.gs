@@ -18,8 +18,8 @@ const URL_APP = 'https://amcautivotoledo.github.io/gestion-am-cautivo/';
 const HOJAS = {
   Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono'],
   Gestores: ['email', 'nota'],
-  Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado'],
-  Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante'],
+  Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece'],
+  Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante', 'alojamiento'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida', 'numeros'],
   Config: ['clave', 'valor'],
@@ -239,7 +239,7 @@ function cargar_(req, yo) {
     miembros: miembros,
     gestores: yo.ver ? listaGestores_(comps) : [],
     eventos: filas_('Eventos').map(function (e) { e.voces = e.voces ? e.voces.split('|') : []; return e; }),
-    respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo, tr: r.transporte === 'Bus de la banda' ? 'bus' : r.transporte === 'Medios propios' ? 'propio' : '', ac: r.acompanante }; }),
+    respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo, tr: r.transporte === 'Bus de la banda' ? 'bus' : r.transporte === 'Medios propios' ? 'propio' : '', ac: r.acompanante, al: r.alojamiento === 'Sí' ? 'si' : r.alojamiento === 'No' ? 'no' : '' }; }),
     asistencia: asis.map(function (a) { return { eventoId: a.eventoId, email: a.email, v: { Presente: 'p', Falta: 'f', Justificada: 'j' }[a.estado] }; }),
     partituras: partituras,
     formaciones: formacionesPara_(comps),
@@ -364,15 +364,23 @@ function responder_(req, yo) {
   if (!si && !txt_(req.m)) throw new Error('Indica el motivo');
   if (!yo.porGestor && ev.tipo === 'ensayo' && Date.now() > inicioEvento_(ev).getTime() - PLAZO_MIN * 60000) throw new Error('El plazo para responder a este ensayo se cerró ' + PLAZO_MIN + ' minutos antes del inicio. Avisa a la junta.');
   const comp = filas_('Componentes').filter(function (c) { return c.email === yo.email; })[0] || {};
-  let tr = '', ac = '';
+  let tr = '', ac = '', al = '';
+  const of = ofrece_(ev);
   if (si && ev.tipo === 'actuacion') {
-    tr = req.tr === 'bus' ? 'Bus de la banda' : req.tr === 'propio' ? 'Medios propios' : '';
-    if (!tr) throw new Error('Indica si vas en el bus de la banda o por tus medios');
+    if (of !== 'nada') {
+      tr = req.tr === 'bus' ? 'Bus de la banda' : req.tr === 'propio' ? 'Medios propios' : '';
+      if (!tr) throw new Error('Indica si vas en el bus de la banda o por tus medios');
+    }
+    if (of === 'bus_aloj') {
+      al = req.al === 'si' ? 'Sí' : req.al === 'no' ? 'No' : '';
+      if (!al) throw new Error('Indica si necesitas el alojamiento de la banda');
+    }
     ac = txt_(req.ac).slice(0, 120);
     if (!ac && esMenor_(comp.nacimiento, ev.fecha)) throw new Error('Indica el nombre del acompañante');
   }
+  asegurarNuevas_();
   upsert_('Respuestas', ['eventoId', 'email'], {
-    transporte: tr, acompanante: ac,
+    transporte: tr, acompanante: ac, alojamiento: al,
     eventoId: ev.id, email: yo.email, evento: ev.fecha + ' · ' + (ev.titulo || ev.tipo),
     componente: ((comp.nombre || '') + ' ' + (comp.apellidos || '')).trim() || yo.email,
     respuesta: si ? 'Asistirá' : 'No asistirá', motivoTipo: si ? '' : txt_(req.t), motivo: si ? '' : txt_(req.m).slice(0, 500), fecha: ahora_()
@@ -388,7 +396,15 @@ function esMenor_(nacimiento, fecha) {
   return edad < 18;
 }
 
+/* Qué pone la banda en una actuación: «nada» (en la ciudad), «bus», o «bus_aloj» (autobús y alojamiento).
+   Las actuaciones antiguas, sin dato, se tratan como «bus», que era lo que se preguntaba antes. */
+function ofrece_(e) {
+  if (e.tipo !== 'actuacion') return '';
+  return ['nada', 'bus', 'bus_aloj'].indexOf(e.ofrece) >= 0 ? e.ofrece : 'bus';
+}
+
 function guardarEvento_(req) {
+  asegurarNuevas_();
   const lista = Array.isArray(req.eventos) ? req.eventos : [req.evento];
   return lista.slice(0, 60).map(function (e) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.fecha || '')) throw new Error('Fecha no válida');
@@ -396,7 +412,8 @@ function guardarEvento_(req) {
       id: e.id || Utilities.getUuid().slice(0, 13), tipo: e.tipo === 'actuacion' ? 'actuacion' : 'ensayo',
       titulo: txt_(e.titulo), fecha: e.fecha, hora: txt_(e.hora), horaFin: txt_(e.horaFin), lugar: txt_(e.lugar),
       uniformidad: txt_(e.uniformidad), notas: txt_(e.notas),
-      voces: (e.voces || []).filter(function (v) { return VOCES.indexOf(v) >= 0; }).join('|'), creado: e.creado || ahora_()
+      voces: (e.voces || []).filter(function (v) { return VOCES.indexOf(v) >= 0; }).join('|'), creado: e.creado || ahora_(),
+      ofrece: e.tipo === 'actuacion' ? ofrece_({ tipo: 'actuacion', ofrece: e.ofrece }) : ''
     };
     upsert_('Eventos', ['id'], fila);
     return fila.id;
@@ -455,7 +472,7 @@ function marcarNumeros_(req) {
 }
 
 /* Columnas añadidas después de crear la hoja: se crean solas, vacías. */
-const COLUMNAS_NUEVAS = { Partituras: ['numeros'] };
+const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece'], Respuestas: ['alojamiento'] };
 function asegurarNuevas_() {
   Object.keys(COLUMNAS_NUEVAS).forEach(function (n) {
     const sh = SpreadsheetApp.getActive().getSheetByName(n);

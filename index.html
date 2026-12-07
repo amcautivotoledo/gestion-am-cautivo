@@ -76,6 +76,16 @@ main{max-width:1240px;margin:0 auto;padding:30px max(4vw,16px) 64px}
 .tbtn.on{background:var(--line);box-shadow:inset 0 -3px 0 var(--ice)}
 .evrow{display:grid;grid-template-columns:58px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 6px;border:0;border-bottom:1px solid var(--line);cursor:pointer;width:100%;text-align:left;background:none;color:inherit}
 .evrow:hover{background:var(--hi)}
+.evwrap{display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line)}
+.evwrap .evrow{border-bottom:0;flex:1;min-width:0}
+.lapiz{min-width:44px;color:var(--mut)}
+.lapiz:hover{color:var(--ice)}
+.ofrece{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(13em,1fr))}
+.ofc{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;font-weight:400;margin:0}
+.ofc:has(input:checked){border-color:var(--ice);background:var(--hi)}
+.ofc input{margin-top:3px}
+.ofc b{display:block}
+.ofc small{display:block;color:var(--mut);font-size:13px;line-height:1.35;margin-top:2px}
 .dblock{border-radius:8px;text-align:center;padding:6px 0;line-height:1.1}
 .dblock b{display:block;font-family:"Cormorant Garamond",serif;font-size:26px;font-weight:600}
 .dblock span{font-size:12px;text-transform:capitalize}
@@ -269,7 +279,21 @@ const muestraId=id=>sinCorreo(id)?'Sin correo · lo gestiona la junta':id;
 const edadEn=(nac,fecha)=>{const n=/^(\d{4})-(\d{2})-(\d{2})$/.exec(nac||''),f=/^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha||'');if(!n||!f)return null;let a=f[1]-n[1];if(f[2]+f[3]<n[2]+n[3])a--;return a};
 const esMenor=(uid,fecha)=>{const a=edadEn(S.mi[uid]?.nacimiento,fecha);return a!==null&&a<18};
 const TR={bus:'Bus de la banda',propio:'Por sus medios'};
-function camposActuacion(uid,e,r,p,req){const men=esMenor(uid,e.fecha),sabe=edadEn(S.mi[uid]?.nacimiento,e.fecha)!==null;return `<fieldset style="margin-top:12px"><legend>Transporte *</legend><div class="radios"><label><input type="radio" name="${p}-tr" value="bus"${r?.tr==='bus'?' checked':''}${req?' required':''}> Bus de la banda</label><label><input type="radio" name="${p}-tr" value="propio"${r?.tr==='propio'?' checked':''}> Por mis medios</label></div></fieldset>${men||!sabe?`<label for="${p}-ac" style="margin-top:12px">${men?'Nombre del acompañante (menor de edad) *':'Si es menor de edad, nombre del acompañante'}</label><input type="text" id="${p}-ac" value="${esc(r?.ac||'')}"${men&&req?' required':''}>`:''}`}
+/* Qué pone la banda en cada actuación: nada (en la ciudad), autobús, o autobús y alojamiento. Las antiguas, sin dato, eran «autobús». */
+const OFRECE=[['nada','Nada, es en la ciudad','Cada uno va por su cuenta. No se pregunta por el transporte.'],['bus','Autobús','Cada uno responde si va en el bus de la banda o por sus medios.'],['bus_aloj','Autobús y alojamiento','Además del transporte, cada uno responde si necesita el alojamiento que pone y paga la banda.']];
+const ofrece=e=>e?.tipo!=='actuacion'?'':['nada','bus','bus_aloj'].includes(e.ofrece)?e.ofrece:'bus';
+const OFRECE_CORTO={nada:'Nada (es en la ciudad)',bus:'Autobús',bus_aloj:'Autobús y alojamiento'};
+const AL={si:'Con alojamiento',no:'Sin alojamiento'};
+// Lo que falta en una confirmación (por ejemplo, si la junta añadió el autobús después de que respondiera)
+function faltaResp(r,e){if(r?.e!=='si'||e?.tipo!=='actuacion')return '';const o=ofrece(e),f=[];if(o!=='nada'&&!r.tr)f.push('cómo va');if(o==='bus_aloj'&&!r.al)f.push('el alojamiento');return f.join(' y ')}
+function detResp(r,e){if(r?.e!=='si')return '';const o=ofrece(e);return [o!=='nada'&&r.tr?TR[r.tr]:'',o==='bus_aloj'&&r.al?AL[r.al]:'',r.ac?'acompañante: '+r.ac:''].filter(Boolean).join(' · ')}
+const pideCampos=(u,e)=>e?.tipo==='actuacion'&&(ofrece(e)!=='nada'||esMenor(u,e.fecha)||edadEn(S.mi[u]?.nacimiento,e.fecha)===null);
+function camposActuacion(uid,e,r,p,req){const o=ofrece(e),men=esMenor(uid,e.fecha),sabe=edadEn(S.mi[uid]?.nacimiento,e.fecha)!==null;let h='';
+ if(o!=='nada')h+=`<fieldset style="margin-top:12px"><legend>¿Cómo irás? *</legend><div class="radios"><label><input type="radio" name="${p}-tr" value="bus"${r?.tr==='bus'?' checked':''}${req?' required':''}> En el bus de la banda</label><label><input type="radio" name="${p}-tr" value="propio"${r?.tr==='propio'?' checked':''}> Por mis medios</label></div></fieldset>`;
+ if(o==='bus_aloj')h+=`<fieldset style="margin-top:12px"><legend>¿Necesitas el alojamiento de la banda? *</legend><p class="mut" style="font-size:13px;margin:0 0 6px">Lo pone y lo paga la banda.</p><div class="radios"><label><input type="radio" name="${p}-al" value="si"${r?.al==='si'?' checked':''}${req?' required':''}> Sí, lo necesito</label><label><input type="radio" name="${p}-al" value="no"${r?.al==='no'?' checked':''}> No, no lo necesito</label></div></fieldset>`;
+ if(o==='nada')h+=`<p class="mut" style="margin:10px 0 0;font-size:14px">Es en la ciudad: cada uno va por su cuenta.</p>`;
+ if(men||!sabe)h+=`<label for="${p}-ac" style="margin-top:12px">${men?'Nombre del acompañante (menor de edad) *':'Si es menor de edad, nombre del acompañante'}</label><input type="text" id="${p}-ac" value="${esc(r?.ac||'')}"${men&&req?' required':''}>`;
+ return h}
 const cargoDe=id=>S.mi[id]?.cargo||'Componente';
 const MOTIVOS=['Médico','Trabajo','Estudios','Motivo familiar','Viaje','Otro'];
 const VIEWS_G=[['inicio','Inicio'],['calendario','Calendario'],['formacion','Formación'],['partituras','Partituras'],['componentes','Componentes'],['asistencia','Asistencia'],['junta','Junta'],['ajustes','Ajustes'],['mi-ficha','Mi ficha']];
@@ -342,7 +366,7 @@ function aplicar(d){
  S.banda=(S.gest.find(g=>g.origen==='propietario')||{}).email||(S.prop?S.uid:'');
  S.mi={};for(const m of d.miembros||[])if(m.email&&m.email!==S.banda)S.mi[m.email]=m; // la cuenta de la agrupación no es componente
  if(S.prop){S.esComp=false}
- S.resp={};for(const r of d.respuestas||[])(S.resp[r.email]=S.resp[r.email]||{})[r.eventoId]={e:r.e,t:r.t,m:r.m,tr:r.tr,ac:r.ac};
+ S.resp={};for(const r of d.respuestas||[])(S.resp[r.email]=S.resp[r.email]||{})[r.eventoId]={e:r.e,t:r.t,m:r.m,tr:r.tr,ac:r.ac,al:r.al};
  S.ctl={};for(const a of d.asistencia||[])if(a.v)(S.ctl[a.eventoId]=S.ctl[a.eventoId]||{})[a.email]=a.v;
  S.form={};for(const f of d.formaciones||[])if(f&&f.id)S.form[f.id]={...f,config:f.config||{},asig:f.asig||{},nombres:f.nombres||{}};
  S.part={};for(const p of d.partituras||[])S.part[p.id]={...p,bytes:+p.bytes||0};
@@ -376,7 +400,7 @@ function nav(){
 
 /* ---------- shared bits ---------- */
 function dblock(e,cls=''){const d=pdate(e.fecha);return `<div class="dblock t-${esc(e.tipo)} ${cls}"><b>${d.getDate()}</b><span>${esc(mesC(e.fecha))}</span></div>`}
-function st1(e,u,yoMismo){const r=resp(u,e.id),pre=yoMismo?'':esc(nomCorto(u))+': ';if(r?.e==='si')return `<span class="st si">${pre}✓ ${yoMismo?'Asistiré':'Asiste'}${r.tr?' · '+(r.tr==='bus'?'Bus':'Medios propios'):''}</span>`;if(r?.e==='no')return `<span class="st no">${pre}✕ ${yoMismo?'No asistiré':'No asiste'}</span>`;return pasado(e)?`<span class="st mut">${pre}Sin respuesta</span>`:cerrado(e)?`<span class="st mut">${pre}Sin respuesta · plazo cerrado</span>`:`<span class="st pe">${pre}Pendiente de responder</span>`}
+function st1(e,u,yoMismo){const r=resp(u,e.id),pre=yoMismo?'':esc(nomCorto(u))+': ';if(r?.e==='si'){const fa=faltaResp(r,e);return `<span class="st si">${pre}✓ ${yoMismo?'Asistiré':'Asiste'}${ofrece(e)!=='nada'&&r.tr?' · '+(r.tr==='bus'?'Bus':'Medios propios'):''}${ofrece(e)==='bus_aloj'&&r.al==='si'?' · Alojamiento':''}</span>${fa?`<span class="st pe">Falta indicar ${fa}</span>`:''}`}if(r?.e==='no')return `<span class="st no">${pre}✕ ${yoMismo?'No asistiré':'No asiste'}</span>`;return pasado(e)?`<span class="st mut">${pre}Sin respuesta</span>`:cerrado(e)?`<span class="st mut">${pre}Sin respuesta · plazo cerrado</span>`:`<span class="st pe">${pre}Pendiente de responder</span>`}
 function stMine(e){const ps=P().filter(u=>conv(e,S.mi[u]?.voz||''));if(!ps.length)return '<span class="st mut">No convocado</span>';if(ps.length===1&&ps[0]===S.uid)return st1(e,S.uid,true);return `<div style="display:grid;gap:2px;justify-items:end">${ps.map(u=>st1(e,u,u===S.uid)).join('')}</div>`}
 function convocados(e){return mis().filter(m=>conv(e,m.voz||''))}
 function cuenta(e){
@@ -385,7 +409,8 @@ function cuenta(e){
  return {tot:ids.size,si,no,pe:ids.size-si-no,ids:[...ids]};
 }
 function stG(e){const c=cuenta(e);return `<div class="cnt"><span class="st si">${c.si} sí</span><span class="st no">${c.no} no</span><span class="st pe">${c.pe} sin resp.</span></div>`}
-function evRow(e){return `<button class="evrow" data-act="ev" data-id="${esc(e.id)}">${dblock(e)}<div><h3>${esc(e.titulo||TIPO[e.tipo]||'Evento')}</h3><p>${esc(TIPO[e.tipo]||'')} · ${esc(fCorta(e.fecha))}${e.hora?' · '+esc(e.hora):''}${e.lugar?' · '+esc(e.lugar):''}</p></div>${S.gestor?stG(e):S.junta?`<div style="display:grid;gap:2px;justify-items:end">${stMine(e)}${stG(e)}</div>`:stMine(e)}</button>`}
+function evRow(e){const fila=`<button class="evrow" data-act="ev" data-id="${esc(e.id)}">${dblock(e)}<div><h3>${esc(e.titulo||TIPO[e.tipo]||'Evento')}</h3><p>${esc(TIPO[e.tipo]||'')} · ${esc(fCorta(e.fecha))}${e.hora?' · '+esc(e.hora):''}${e.lugar?' · '+esc(e.lugar):''}</p></div>${S.gestor?stG(e):S.junta?`<div style="display:grid;gap:2px;justify-items:end">${stMine(e)}${stG(e)}</div>`:stMine(e)}</button>`;return S.gestor?`<div class="evwrap">${fila}<button class="btn sm lapiz" data-act="edit-ev" data-id="${esc(e.id)}" aria-label="Editar convocatoria: ${esc(e.titulo||TIPO[e.tipo]||'evento')}" title="Editar convocatoria">${ICO_LAPIZ}</button></div>`:fila}
+const ICO_LAPIZ='<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
 function statsDe(uid){
  const voz=S.mi[uid]?.voz||'';let p=0,f=0,j=0;
  for(const e of evs()){if(!pasado(e)||!conv(e,voz))continue;const v=S.ctl[e.id]?.[uid];if(v==='p')p++;else if(v==='f')f++;else if(v==='j')j++}
@@ -409,7 +434,7 @@ V.inicio=()=>{
  h+='<div class="grid2"><div>';
  if(nx){
   const pc=P().filter(u=>conv(nx,S.mi[u]?.voz||'')),u1=pc.length===1?pc[0]:null,r=u1?resp(u1,nx.id):null;
-  h+=`<div class="big">${dblock(nx)}<div><span class="tag">${nx.tipo==='actuacion'?'Próxima actuación':'Próximo ensayo'}</span><h2>${esc(nx.titulo||TIPO[nx.tipo])}</h2><p>${esc(fLarga(nx.fecha))}${nx.hora?' · '+esc(nx.hora)+(nx.horaFin?'–'+esc(nx.horaFin):''):''}</p>${nx.lugar?`<p>${esc(nx.lugar)}</p>`:''}${nx.uniformidad?`<p>Uniformidad: ${esc(nx.uniformidad)}</p>`:''}<div class="acts">${u1&&!cerrado(nx)?`<button class="btn" data-act="si" data-id="${esc(nx.id)}" data-para="${esc(u1)}"${r?.e==='si'?' aria-pressed="true"':''}>${r?.e==='si'?'✓ Confirmada':'Asistiré'}</button><button class="btn lin" data-act="no" data-id="${esc(nx.id)}" data-para="${esc(u1)}">${r?.e==='no'?'✕ No asistirá · cambiar':'No podrá asistir'}</button>`:pc.length>1&&!cerrado(nx)?`<button class="btn" data-act="ev" data-id="${esc(nx.id)}">Responder por ${pc.length} personas</button>`:''}<button class="btn lin" data-act="ev" data-id="${esc(nx.id)}">Detalles</button></div></div></div>`;
+  h+=`<div class="big">${dblock(nx)}<div><span class="tag">${nx.tipo==='actuacion'?'Próxima actuación':'Próximo ensayo'}</span><h2>${esc(nx.titulo||TIPO[nx.tipo])}</h2><p>${esc(fLarga(nx.fecha))}${nx.hora?' · '+esc(nx.hora)+(nx.horaFin?'–'+esc(nx.horaFin):''):''}</p>${nx.lugar?`<p>${esc(nx.lugar)}</p>`:''}${nx.uniformidad?`<p>Uniformidad: ${esc(nx.uniformidad)}</p>`:''}${nx.tipo==='actuacion'?`<p>La banda pone: ${esc(OFRECE_CORTO[ofrece(nx)])}</p>`:''}<div class="acts">${u1&&!cerrado(nx)?`<button class="btn" data-act="si" data-id="${esc(nx.id)}" data-para="${esc(u1)}"${r?.e==='si'?' aria-pressed="true"':''}>${r?.e==='si'?'✓ Confirmada':'Asistiré'}</button><button class="btn lin" data-act="no" data-id="${esc(nx.id)}" data-para="${esc(u1)}">${r?.e==='no'?'✕ No asistirá · cambiar':'No podrá asistir'}</button>`:pc.length>1&&!cerrado(nx)?`<button class="btn" data-act="ev" data-id="${esc(nx.id)}">Responder por ${pc.length} personas</button>`:''}<button class="btn lin" data-act="ev" data-id="${esc(nx.id)}">Detalles</button>${S.gestor?`<button class="btn lin" data-act="edit-ev" data-id="${esc(nx.id)}">${ICO_LAPIZ} Editar convocatoria</button>`:''}</div></div></div>`;
  }else h+='<div class="empty">No hay ensayos ni actuaciones programados.</div>';
  h+=`<div class="pan" style="margin-top:18px"><h3>${S.ver?'Próximas convocatorias':'Tus próximas citas'}</h3>${mine.slice(1,9).map(evRow).join('')||'<p class="mut">Nada más en el calendario por ahora.</p>'}</div></div><div>`;
  if(S.ver){
@@ -562,16 +587,17 @@ V.asistencia=()=>{
  const rows=c.ids.map(u=>({u,voz:S.mi[u]?.voz||''})).sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)||nombre(a.u).localeCompare(nombre(b.u),'es'));
  const np=rows.filter(r=>mk[r.u]==='p').length,nf=rows.filter(r=>mk[r.u]==='f').length,nj=rows.filter(r=>mk[r.u]==='j').length;
  let h=`<div class="head"><div><h2>Asistencia</h2></div><div class="sp"></div><select class="flt" id="aev" aria-label="Evento" style="width:auto;max-width:100%">${[...all].reverse().map(x=>`<option value="${esc(x.id)}"${x.id===e.id?' selected':''}>${esc(fCorta(x.fecha))} · ${esc(x.titulo||TIPO[x.tipo])}</option>`).join('')}</select></div>`;
- const FILT={'':u=>true,si:u=>resp(u,e.id)?.e==='si',no:u=>resp(u,e.id)?.e==='no',pe:u=>!resp(u,e.id),p:u=>mk[u]==='p',fj:u=>mk[u]==='f'||mk[u]==='j',bus:u=>resp(u,e.id)?.tr==='bus'};
+ const FILT={'':u=>true,si:u=>resp(u,e.id)?.e==='si',no:u=>resp(u,e.id)?.e==='no',pe:u=>!resp(u,e.id),p:u=>mk[u]==='p',fj:u=>mk[u]==='f'||mk[u]==='j',bus:u=>resp(u,e.id)?.e==='si'&&resp(u,e.id)?.tr==='bus',aloj:u=>resp(u,e.id)?.e==='si'&&resp(u,e.id)?.al==='si',falta:u=>!!faltaResp(resp(u,e.id),e)};
+ const oE=ofrece(e);
  if(!(S.asisFiltro in FILT))S.asisFiltro='';
- const nbus=c.ids.filter(FILT.bus).length;
+ const nbus=c.ids.filter(FILT.bus).length,nal=c.ids.filter(FILT.aloj).length,nfal=c.ids.filter(FILT.falta).length;
  const tile=(k,num,txt,color)=>`<button class="tile tbtn${S.asisFiltro===k?' on':''}" data-act="afiltro" data-f="${k}" aria-pressed="${S.asisFiltro===k}"><b${color?` style="color:${color}"`:''}>${num}</b><span>${txt}</span></button>`;
- h+=`<div class="tiles">${tile('',c.tot,'Convocados')}${tile('si',c.si,'Confirman','var(--ok)')}${tile('no',c.no,'No asistirán','var(--ko)')}${tile('pe',c.pe,'Sin respuesta','var(--wa)')}${tile('p',np,'Presentes')}${tile('fj',nf+' / '+nj,'Faltas / justificadas')}${e.tipo==='actuacion'?tile('bus',nbus,'Necesitan bus'):''}</div>`;
+ h+=`<div class="tiles">${tile('',c.tot,'Convocados')}${tile('si',c.si,'Confirman','var(--ok)')}${tile('no',c.no,'No asistirán','var(--ko)')}${tile('pe',c.pe,'Sin respuesta','var(--wa)')}${tile('p',np,'Presentes')}${tile('fj',nf+' / '+nj,'Faltas / justificadas')}${oE&&oE!=='nada'?tile('bus',nbus,'Necesitan bus'):''}${oE==='bus_aloj'?tile('aloj',nal,'Necesitan alojamiento'):''}${nfal?tile('falta',nfal,'Respuesta incompleta','var(--wa)'):''}</div>`;
  const filas=rows.filter(r=>FILT[S.asisFiltro](r.u));
- const nomF={si:'confirman',no:'no asistirán',pe:'sin respuesta',p:'presentes',fj:'faltas o justificadas',bus:'necesitan bus'}[S.asisFiltro];
+ const nomF={si:'confirman',no:'no asistirán',pe:'sin respuesta',p:'presentes',fj:'faltas o justificadas',bus:'necesitan bus',aloj:'necesitan alojamiento',falta:'respuesta incompleta'}[S.asisFiltro];
  h+=`<div class="pan"><div class="head" style="margin-bottom:8px"><h3>${esc(e.titulo||TIPO[e.tipo])} · ${esc(fLarga(e.fecha))}</h3><div class="sp"></div>${S.gestor?`${e.tipo==='actuacion'?'<button class="btn sm pri" data-act="xlsx">Resumen Excel</button>':''}<button class="btn sm" data-act="bulk-p">Confirmados → presentes</button><button class="btn sm" data-act="csv-asis">Exportar CSV</button>`:''}</div>`;
  if(nomF)h+=`<div class="callout" style="display:flex;align-items:center;gap:10px;margin:0 0 12px">Mostrando solo: <b>${nomF}</b> (${filas.length})<span class="sp" style="flex:1"></span><button class="btn sm" data-act="afiltro" data-f="">Ver todos</button></div>`;
- h+=filas.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th>Respuesta</th><th>Control real</th></tr></thead><tbody>${filas.map(({u,voz})=>{const r=resp(u,e.id);const v=mk[u];return `<tr><td><b>${esc(nombre(u))}</b></td><td>${esc(voz||'—')}</td><td>${r?.e==='si'?`<span class="st si">✓ Asistirá</span>${r.tr?`<br><span class="mut" style="font-size:14px">${TR[r.tr]}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:''}`:r?.e==='no'?`<span class="st no">✕ No asistirá</span><br><span class="mut" style="font-size:14px">${esc(r.t||'')}${r.m?': '+esc(r.m):''}</span>`:'<span class="st pe">Sin respuesta</span>'}${S.gestor&&!pasado(e)?`<br><button class="lnk" style="color:var(--mut)" data-act="resp-por" data-u="${esc(u)}">${r?'Cambiar respuesta':'Registrar respuesta'}</button>`:''}</td><td>${S.gestor?`<span class="seg">${[['p','Presente'],['f','Falta'],['j','Justificada']].map(([k,t])=>`<button class="btn sm" data-act="mark" data-u="${esc(u)}" data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join('')}</span>`:`<span class="st ${v==='p'?'si':v==='f'?'no':v==='j'?'pe':'mut'}">${{p:'Presente',f:'Falta',j:'Justificada'}[v]||'Sin marcar'}</span>`}</td></tr>`}).join('')}</tbody></table></div>`:`<p class="mut">${nomF?'Nadie en este grupo.':'No hay componentes convocados con ficha para este evento.'}</p>`;
+ h+=filas.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th>Respuesta</th><th>Control real</th></tr></thead><tbody>${filas.map(({u,voz})=>{const r=resp(u,e.id);const v=mk[u];return `<tr><td><b>${esc(nombre(u))}</b></td><td>${esc(voz||'—')}</td><td>${r?.e==='si'?`<span class="st si">✓ Asistirá</span>${detResp(r,e)?`<br><span class="mut" style="font-size:14px">${esc(detResp(r,e))}</span>`:''}${faltaResp(r,e)?`<br><span style="font-size:14px;color:var(--wa)">Falta indicar ${faltaResp(r,e)}</span>`:''}`:r?.e==='no'?`<span class="st no">✕ No asistirá</span><br><span class="mut" style="font-size:14px">${esc(r.t||'')}${r.m?': '+esc(r.m):''}</span>`:'<span class="st pe">Sin respuesta</span>'}${S.gestor&&!pasado(e)?`<br><button class="lnk" style="color:var(--mut)" data-act="resp-por" data-u="${esc(u)}">${r?'Cambiar respuesta':'Registrar respuesta'}</button>`:''}</td><td>${S.gestor?`<span class="seg">${[['p','Presente'],['f','Falta'],['j','Justificada']].map(([k,t])=>`<button class="btn sm" data-act="mark" data-u="${esc(u)}" data-v="${k}" aria-pressed="${v===k}">${t}</button>`).join('')}</span>`:`<span class="st ${v==='p'?'si':v==='f'?'no':v==='j'?'pe':'mut'}">${{p:'Presente',f:'Falta',j:'Justificada'}[v]||'Sin marcar'}</span>`}</td></tr>`}).join('')}</tbody></table></div>`:`<p class="mut">${nomF?'Nadie en este grupo.':'No hay componentes convocados con ficha para este evento.'}</p>`;
  h+='</div>';
  const ms=mis().map(m=>({m,s:statsDe(m.id)})).filter(x=>x.s.t).sort((a,b)=>b.s.pct-a.s.pct);
  h+=`<div class="pan"><h3>Asistencia acumulada por componente</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Cuenta los eventos pasados en los que se ha pasado lista.</p>${ms.length?`<div class="scroll"><table class="stack"><thead><tr><th>Componente</th><th>Voz</th><th class="n">Presente</th><th class="n">Faltas</th><th class="n">Justif.</th><th>%</th></tr></thead><tbody>${ms.map(({m,s})=>`<tr><td>${esc(nombre(m.id))}</td><td>${esc(m.voz||'—')}</td><td class="n">${s.p}</td><td class="n">${s.f}</td><td class="n">${s.j}</td><td><div style="display:flex;gap:8px;align-items:center"><div class="meter" style="flex:1"><i style="width:${s.pct}%"></i></div><span class="n" style="width:3em">${s.pct}%</span></div></td></tr>`).join('')}</tbody></table></div>`:'<p class="mut">Aún no se ha pasado lista en ningún evento.</p>'}</div>`;
@@ -829,8 +855,8 @@ function vPrevInstr(){const rs=regs('instrumentacion','prevision-instr');return 
 function vMerchan(){const rs=regs('protocolo','merchan');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Artículos disponibles</span></div><div class="tile"><b>${eur(rs.reduce((s,r)=>s+(+r.d.cantidad||0)*(+r.d.precio||0),0))}</b><span>Valor a precio de venta</span></div></div>`+genLista('protocolo','merchan',{titulo:'Merchandising',extraCol:['Valor',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
 function vLogistica(){
  const prox=evs().filter(e=>e.tipo==='actuacion'&&!pasado(e)).sort((a,b)=>a.fecha.localeCompare(b.fecha));
- let h=`<div class="pan"><h3>Próximas actuaciones: transporte</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Datos de las respuestas de los componentes. El resumen Excel trae el detalle por persona.</p>`;
- h+=prox.length?`<table class="stack"><thead><tr><th>Actuación</th><th class="n">Asisten</th><th class="n">En autobús</th><th class="n">Medios propios</th><th class="n">Acompañantes</th><th></th></tr></thead><tbody>${prox.map(e=>{const c=convocados(e),si=c.filter(m=>resp(m.id,e.id)?.e==='si'),bus=si.filter(m=>resp(m.id,e.id).tr==='bus').length,pr=si.filter(m=>resp(m.id,e.id).tr==='propio').length,ac=si.filter(m=>resp(m.id,e.id).ac).length;return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''}</span></td><td class="n">${si.length}</td><td class="n"><b>${bus}</b></td><td class="n">${pr}</td><td class="n">${ac}</td><td><button class="btn sm" data-act="xlsx" data-id="${esc(e.id)}">Resumen Excel</button></td></tr>`}).join('')}</tbody></table>`:'<p class="mut">No hay actuaciones próximas.</p>';
+ let h=`<div class="pan"><h3>Próximas actuaciones: transporte y alojamiento</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Datos de las respuestas de los componentes. El resumen Excel trae el detalle por persona.</p>`;
+ h+=prox.length?`<table class="stack"><thead><tr><th>Actuación</th><th class="n">Asisten</th><th class="n">En autobús</th><th class="n">Medios propios</th><th class="n">Alojamiento</th><th class="n">Acompañantes</th><th></th></tr></thead><tbody>${prox.map(e=>{const o=ofrece(e),c=convocados(e),si=c.filter(m=>resp(m.id,e.id)?.e==='si'),bus=si.filter(m=>resp(m.id,e.id).tr==='bus').length,pr=si.filter(m=>resp(m.id,e.id).tr==='propio').length,al=si.filter(m=>resp(m.id,e.id).al==='si').length,ac=si.filter(m=>resp(m.id,e.id).ac).length,fal=si.filter(m=>faltaResp(resp(m.id,e.id),e)).length;return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''} · la banda pone: ${esc(OFRECE_CORTO[o].toLowerCase())}</span>${fal?`<br><span style="font-size:13px;color:var(--wa)">${fal} con la respuesta incompleta</span>`:''}</td><td class="n">${si.length}</td><td class="n">${o==='nada'?'—':`<b>${bus}</b>`}</td><td class="n">${o==='nada'?'—':pr}</td><td class="n">${o==='bus_aloj'?`<b>${al}</b>`:'—'}</td><td class="n">${ac}</td><td><button class="btn sm" data-act="xlsx" data-id="${esc(e.id)}">Resumen Excel</button></td></tr>`}).join('')}</tbody></table>`:'<p class="mut">No hay actuaciones próximas.</p>';
  return h+'</div>'+genLista('protocolo','logistica',{titulo:'Documentos de autobuses y alojamiento',mt:1});
 }
 function marchaForm(id,rep,g){
@@ -877,30 +903,33 @@ window.addEventListener('hashchange',go);
 /* ---------- event modal ---------- */
 function bloqueResp(e,u,k){
  const r=resp(u,e.id),yoMismo=u===S.uid,quien=yoMismo?'Tu respuesta':esc(nombre(u))+' <span class="mut" style="font-weight:400">· '+esc(S.mi[u]?.voz||'')+'</span>';
- const estado=r?.e==='si'?`<span class="st si">✓ ${yoMismo?'Asistirás':'Asistirá'}${r.tr?' · '+TR[r.tr]:''}${r.ac?' · acompañante: '+esc(r.ac):''}</span>`:r?.e==='no'?`<span class="st no">✕ ${yoMismo?'No asistirás':'No asistirá'}</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>';
+ const fa=faltaResp(r,e),dr=detResp(r,e);
+ const estado=r?.e==='si'?`<span class="st si">✓ ${yoMismo?'Asistirás':'Asistirá'}${dr?' · '+esc(dr):''}</span>${fa?` <span class="st pe">Falta indicar ${fa}: pulsa «Asistiré» y complétalo</span>`:''}`:r?.e==='no'?`<span class="st no">✕ ${yoMismo?'No asistirás':'No asistirá'}</span> <span class="mut">(${esc(r.t||'')}${r.m?': '+esc(r.m):''})</span>`:'<span class="st pe">pendiente</span>';
  if(!conv(e,S.mi[u]?.voz||''))return `<div class="pan"><b>${quien}</b><p class="mut" style="margin:6px 0 0">No está convocado a este evento.</p></div>`;
  if(pasado(e)){const v=S.ctl[e.id]?.[u];return `<div class="pan"><b>${quien}</b><p class="mut" style="margin:6px 0 0">Evento finalizado${v?' · registrado como '+({p:'presente',f:'falta',j:'falta justificada'}[v]):''}.</p></div>`}
  if(cerrado(e))return `<div class="pan"><b>${quien}:</b> ${estado.replace('pendiente','sin respuesta')}<p class="mut" style="margin:8px 0 0">El plazo para responder se cerró a las ${hhmm(limite(e))}, ${PLAZO_MIN} minutos antes del ensayo. Si hace falta cambiar la respuesta, avisa a la junta.</p></div>`;
  const acDef=!yoMismo?(S.mi[u]?.tutorNombre||(S.esComp?nombre(S.uid):'')):'';
  return `<div class="pan"><b>${quien}:</b> ${estado}
-  <div class="acts" style="margin-top:10px"><button class="btn ok" data-act="${e.tipo==='actuacion'?'si-form':'si'}" data-id="${esc(e.id)}" data-para="${esc(u)}" data-k="${k}">Asistiré</button><button class="btn ko" data-act="no-form" data-id="${esc(e.id)}" data-para="${esc(u)}" data-k="${k}">No podrá asistir</button></div>${e.tipo==='actuacion'?`<form id="sif-${k}" class="sif" hidden style="margin-top:6px" data-id="${esc(e.id)}" data-para="${esc(u)}" data-k="${k}">${camposActuacion(u,e,r||(acDef?{ac:acDef}:null),'si-'+k,true)}<div class="acts"><button class="btn pri">Confirmar asistencia</button></div></form>`:''}
+  <div class="acts" style="margin-top:10px"><button class="btn ok" data-act="${pideCampos(u,e)?'si-form':'si'}" data-id="${esc(e.id)}" data-para="${esc(u)}" data-k="${k}">Asistiré</button><button class="btn ko" data-act="no-form" data-id="${esc(e.id)}" data-para="${esc(u)}" data-k="${k}">No podrá asistir</button></div>${pideCampos(u,e)?`<form id="sif-${k}" class="sif" hidden style="margin-top:6px" data-id="${esc(e.id)}" data-para="${esc(u)}" data-k="${k}">${camposActuacion(u,e,r||(acDef?{ac:acDef}:null),'si-'+k,true)}<div class="acts"><button class="btn pri">Confirmar asistencia</button></div></form>`:''}
   <form id="nof-${k}" class="nof" hidden style="margin-top:14px" data-id="${esc(e.id)}" data-para="${esc(u)}" data-k="${k}"><label for="nomot-${k}">Motivo de la ausencia *</label><select id="nomot-${k}" required><option value="">Elige el motivo…</option>${MOTIVOS.map(m=>`<option${r?.t===m?' selected':''}>${m}</option>`).join('')}</select><label for="notxt-${k}" style="margin-top:10px">Explica brevemente el motivo *</label><textarea id="notxt-${k}" required>${esc(r?.m||'')}</textarea><div class="acts"><button class="btn pri">Enviar ausencia justificada</button></div></form></div>`;
 }
 function openEv(id){
  const e={id,...S.ev[id]};if(!S.ev[id])return;
- let h=`<span class="tag t-${esc(e.tipo)}">${esc(TIPO[e.tipo]||'Evento')}</span><h2>${esc(e.titulo||TIPO[e.tipo])}</h2><dl class="kv"><dt>Fecha</dt><dd>${esc(cap(fLarga(e.fecha)))}</dd><dt>Hora</dt><dd>${esc(e.hora||'—')}${e.horaFin?' – '+esc(e.horaFin):''}</dd>${e.lugar?`<dt>Lugar</dt><dd>${esc(e.lugar)}</dd>`:''}${e.uniformidad?`<dt>Uniformidad</dt><dd>${esc(e.uniformidad)}</dd>`:''}<dt>Convoca a</dt><dd>${Array.isArray(e.voces)&&e.voces.length?esc(e.voces.join(', ')):'Toda la agrupación'}</dd>${e.notas?`<dt>Notas</dt><dd style="white-space:pre-line">${esc(e.notas)}</dd>`:''}</dl>`;
+ let h=`<div style="display:flex;align-items:flex-start;gap:10px"><div style="flex:1;min-width:0"><span class="tag t-${esc(e.tipo)}">${esc(TIPO[e.tipo]||'Evento')}</span><h2>${esc(e.titulo||TIPO[e.tipo])}</h2></div>${S.gestor?`<button class="btn sm lapiz" data-act="edit-ev" data-id="${esc(id)}" title="Editar convocatoria" style="margin-top:28px">${ICO_LAPIZ} Editar</button>`:''}</div><dl class="kv"><dt>Fecha</dt><dd>${esc(cap(fLarga(e.fecha)))}</dd><dt>Hora</dt><dd>${esc(e.hora||'—')}${e.horaFin?' – '+esc(e.horaFin):''}</dd>${e.lugar?`<dt>Lugar</dt><dd>${esc(e.lugar)}</dd>`:''}${e.uniformidad?`<dt>Uniformidad</dt><dd>${esc(e.uniformidad)}</dd>`:''}${e.tipo==='actuacion'?`<dt>La banda pone</dt><dd>${esc(OFRECE_CORTO[ofrece(e)])}</dd>`:''}<dt>Convoca a</dt><dd>${Array.isArray(e.voces)&&e.voces.length?esc(e.voces.join(', ')):'Toda la agrupación'}</dd>${e.notas?`<dt>Notas</dt><dd style="white-space:pre-line">${esc(e.notas)}</dd>`:''}</dl>`;
  const ps=P();
  if(e.tipo==='ensayo'&&!pasado(e)&&!cerrado(e)&&ps.some(u=>conv(e,S.mi[u]?.voz||'')))h+=`<p class="mut" style="margin:0 0 8px;font-size:14px">Se puede responder hasta el ${esc(fCorta(dkey(limite(e))))} a las ${hhmm(limite(e))}.</p>`;
  if(ps.length)h+=ps.map((u,k)=>bloqueResp(e,u,k)).join('');
  if(S.junta&&!S.gestor)h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Ver asistencia</button></div></div>`;
- if(S.gestor){h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button>${e.tipo==='actuacion'?`<button class="btn" data-act="xlsx" data-id="${esc(id)}">Resumen Excel</button>`:`<button class="btn" data-act="listado" data-id="${esc(id)}">Enviar listado a Dirección Musical</button>`}<button class="btn" data-act="edit-ev" data-id="${esc(id)}">Editar</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
+ if(S.gestor){h+=`<div class="pan"><b>Respuestas:</b> ${stG(e)}<div class="acts"><button class="btn" data-act="ir-asis" data-id="${esc(id)}">Pasar lista</button>${e.tipo==='actuacion'?`<button class="btn" data-act="xlsx" data-id="${esc(id)}">Resumen Excel</button>`:`<button class="btn" data-act="listado" data-id="${esc(id)}">Enviar listado a Dirección Musical</button>`}<button class="btn" data-act="edit-ev" data-id="${esc(id)}">${ICO_LAPIZ} Editar convocatoria</button><button class="btn ko" data-act="del-ev" data-id="${esc(id)}">Eliminar</button></div></div>`}
  modal(h);
 }
 function abrirForm(tipo,id,u){openEv(id);const f=document.querySelector(`#dlg form.${tipo}[data-para="${CSS.escape(u)}"]`);if(!f)return;document.querySelectorAll('#dlg form.sif,#dlg form.nof').forEach(x=>x.hidden=true);f.hidden=false;const c=f.querySelector('select,input');c&&c.focus()}
 function openEvForm(id,fecha){
  const e=id?S.ev[id]:{tipo:'ensayo',fecha:fecha||dkey(new Date()),hora:'21:00',horaFin:'23:00',voces:[]};
  const vs=Array.isArray(e.voces)?e.voces:[];
- modal(`<h2>${id?'Editar evento':'Nuevo evento'}</h2><form class="f" id="evf" data-id="${esc(id||'')}" style="margin-top:14px"><div class="w"><fieldset><legend>Tipo</legend><div class="radios"><label><input type="radio" name="tipo" value="ensayo"${e.tipo!=='actuacion'?' checked':''}> Ensayo</label><label><input type="radio" name="tipo" value="actuacion"${e.tipo==='actuacion'?' checked':''}> Actuación</label></div></fieldset></div>
+ const of=ofrece({...e,tipo:'actuacion'}),hayConf=!!id&&Object.values(S.resp).some(x=>x[id]?.e==='si');
+ modal(`<h2>${id?'Editar convocatoria':'Nueva convocatoria'}</h2><form class="f" id="evf" data-id="${esc(id||'')}" style="margin-top:14px"><div class="w"><fieldset><legend>Tipo</legend><div class="radios"><label><input type="radio" name="tipo" value="ensayo"${e.tipo!=='actuacion'?' checked':''}> Ensayo</label><label><input type="radio" name="tipo" value="actuacion"${e.tipo==='actuacion'?' checked':''}> Actuación</label></div></fieldset></div>
+ <div class="w" id="ev-of"${e.tipo==='actuacion'?'':' hidden'}><fieldset><legend>¿Qué pone la banda?</legend><div class="ofrece">${OFRECE.map(([k,t,d])=>`<label class="ofc"><input type="radio" name="ofrece" value="${k}"${of===k?' checked':''}><span><b>${esc(t)}</b><small>${esc(d)}</small></span></label>`).join('')}</div>${hayConf?'<p class="mut" style="font-size:13px;margin:8px 0 0">Si añades autobús o alojamiento, a quienes ya confirmaron les saldrá un aviso para completar su respuesta.</p>':''}</fieldset></div>
  <div class="w"><label for="ev-tit">Título</label><input type="text" id="ev-tit" value="${esc(e.titulo||'')}" placeholder="Ensayo general, Procesión del Domingo de Ramos…"></div>
  <div><label for="ev-f">Fecha *</label><input type="date" id="ev-f" required value="${esc(e.fecha||'')}"></div><div><label for="ev-l">Lugar</label><input type="text" id="ev-l" value="${esc(e.lugar||'')}"></div>
  <div><label for="ev-h">Hora de inicio</label><input type="time" id="ev-h" value="${esc(e.hora||'')}"></div><div><label for="ev-hf">Hora de fin</label><input type="time" id="ev-hf" value="${esc(e.horaFin||'')}"></div>
@@ -908,7 +937,7 @@ function openEvForm(id,fecha){
  <div class="w"><label for="ev-n">Notas</label><textarea id="ev-n">${esc(e.notas||'')}</textarea></div>
  <div class="w"><fieldset><legend>Convocatoria</legend><label style="font-weight:500;display:flex;gap:8px;align-items:center"><input type="checkbox" id="ev-all"${vs.length?'':' checked'}> Toda la agrupación</label><div class="checks" id="ev-vs"${vs.length?'':' hidden'}>${[['Fuera de instrumentación',FUERA],['Viento',VIENTO],['Percusión',PERC]].map(([g,a])=>`<div class="g">${g}</div>`+a.map(v=>`<label><input type="checkbox" value="${esc(v)}"${vs.includes(v)?' checked':''}> ${esc(v)}</label>`).join('')).join('')}</div></fieldset></div>
  ${id?'':`<div class="w"><label for="ev-rep">Repetir cada semana hasta (opcional)</label><input type="date" id="ev-rep"></div>`}
- <div class="w acts" style="margin:0"><button class="btn pri">${id?'Guardar cambios':'Crear'}</button></div></form>`);
+ <div class="w acts" style="margin:0"><button class="btn pri">${id?'Guardar cambios':'Crear convocatoria'}</button></div></form>`);
 }
 
 /* ---------- uploads ---------- */
@@ -1141,37 +1170,56 @@ async function resumenExcel(evId){
  const e={id:evId,...ev},ids=cuenta(e).ids;
  const ord=(a,b)=>vozOrd(S.mi[a]?.voz)-vozOrd(S.mi[b]?.voz)||nombre(a).localeCompare(nombre(b),'es');
  const si=ids.filter(u=>resp(u,evId)?.e==='si').sort(ord),no=ids.filter(u=>resp(u,evId)?.e==='no').sort(ord),pe=ids.filter(u=>!resp(u,evId)).sort(ord);
- const bus=si.filter(u=>resp(u,evId).tr==='bus'),prop=si.filter(u=>resp(u,evId).tr==='propio');
+ const o=ofrece(e),conTr=o!=='nada',conAl=o==='bus_aloj';
+ const bus=conTr?si.filter(u=>resp(u,evId).tr==='bus'):[],prop=conTr?si.filter(u=>resp(u,evId).tr==='propio'):[],aloj=conAl?si.filter(u=>resp(u,evId).al==='si'):[],incomp=si.filter(u=>faltaResp(resp(u,evId),e));
  const tel=u=>S.mi[u]?.telefono||'';
  const wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
- const ws=wb.addWorksheet('Resumen',{pageSetup:{paperSize:9,orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
- ws.columns=[{width:5},{width:32},{width:20},{width:20},{width:34},{width:16}];
+ const ws=wb.addWorksheet('Resumen',{pageSetup:{paperSize:9,orientation:conAl?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
+ // Columnas según lo que pone la banda: transporte y alojamiento solo cuando se preguntan
+ const COLS=[['Nº',5],['Nombre y apellidos',32],['Voz',20],...(conTr?[['Transporte',20]]:[]),...(conAl?[['Alojamiento',16]]:[]),['Acompañante (menores)',30],['Teléfono',16]];
+ const NC=COLS.length;ws.columns=COLS.map(c=>({width:c[1]}));
  const F='Arial',dark='FF181A1F',light='FFF3F4F6',line={style:'thin',color:{argb:'FFD0D3D8'}};
  let r=1;
- const fila=(vals,o={})=>{const row=ws.getRow(r++);vals.forEach((v,i)=>{const c=row.getCell(i+1);c.value=v;c.font={name:F,size:o.size||11,bold:!!o.bold,color:o.color?{argb:o.color}:undefined};if(o.fill)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:o.fill}};if(o.border)c.border={top:line,bottom:line,left:line,right:line};c.alignment={vertical:'middle',wrapText:true}});return row};
- const titulo=(t)=>{const row=fila([t,'','','','',''],{bold:true,color:light,fill:dark,size:12});ws.mergeCells(r-1,1,r-1,6);row.height=22};
- const cab=(vals)=>fila(vals,{bold:true,fill:'FFE5E7EB',border:true});
- const vacio=(t)=>{fila(['',t],{color:'FF6B7280'});ws.mergeCells(r-1,2,r-1,6)};
- fila([(S.cfg.nombre||'Agrupación Musical Cautivo')+' · '+(e.titulo||TIPO[e.tipo])],{bold:true,size:16});ws.mergeCells(1,1,1,6);
- fila([cap(fLarga(e.fecha))+(e.hora?' · '+e.hora+(e.horaFin?'–'+e.horaFin:''):'')]);ws.mergeCells(2,1,2,6);
- fila([[e.lugar?'Lugar: '+e.lugar:'',e.uniformidad?'Uniformidad: '+e.uniformidad:''].filter(Boolean).join(' · ')]);ws.mergeCells(3,1,3,6);
+ const fila=(vals,o2={})=>{const row=ws.getRow(r++);vals.forEach((v,i)=>{const c=row.getCell(i+1);c.value=v;c.font={name:F,size:o2.size||11,bold:!!o2.bold,color:o2.color?{argb:o2.color}:undefined};if(o2.fill)c.fill={type:'pattern',pattern:'solid',fgColor:{argb:o2.fill}};if(o2.border)c.border={top:line,bottom:line,left:line,right:line};c.alignment={vertical:'middle',wrapText:true}});return row};
+ const pad=v=>{const a=[...v];while(a.length<NC)a.push('');return a};
+ const titulo=(t)=>{const row=fila(pad([t]),{bold:true,color:light,fill:dark,size:12});ws.mergeCells(r-1,1,r-1,NC);row.height=22};
+ const cab=(vals)=>fila(pad(vals),{bold:true,fill:'FFE5E7EB',border:true});
+ const nota=(t,color='FF6B7280',size)=>{fila(['',t],{color,size});ws.mergeCells(r-1,2,r-1,NC)};
+ const vacio=t=>nota(t);
+ // Fila de persona: Nº, nombre, voz, [transporte], [alojamiento], acompañante, teléfono
+ const persona=(i,u,x)=>fila([i+1,nombre(u),S.mi[u]?.voz||'',...(conTr?[TR[x?.tr]||(faltaResp(x,e)?'Sin indicar':'')]:[]),...(conAl?[x?.al==='si'?'Sí':x?.al==='no'?'No':'Sin indicar']:[]),x?.ac||'',tel(u)],{border:true});
+ fila([(S.cfg.nombre||'Agrupación Musical Cautivo')+' · '+(e.titulo||TIPO[e.tipo])],{bold:true,size:16});ws.mergeCells(1,1,1,NC);
+ fila([cap(fLarga(e.fecha))+(e.hora?' · '+e.hora+(e.horaFin?'–'+e.horaFin:''):'')]);ws.mergeCells(2,1,2,NC);
+ fila([[e.lugar?'Lugar: '+e.lugar:'',e.uniformidad?'Uniformidad: '+e.uniformidad:'','La banda pone: '+OFRECE_CORTO[o].toLowerCase()].filter(Boolean).join(' · ')]);ws.mergeCells(3,1,3,NC);
  r++;
- fila(['','Convocados',ids.length],{bold:true});fila(['','Asisten',si.length]);fila(['','  · Bus de la banda',bus.length]);fila(['','  · Por sus medios',prop.length]);fila(['','No asisten',no.length]);fila(['','Sin respuesta',pe.length]);
- fila(['','Resumen generado el '+new Date().toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'})],{color:'FF6B7280',size:9});ws.mergeCells(r-1,2,r-1,6);
+ fila(['','Convocados',ids.length],{bold:true});fila(['','Asisten',si.length]);
+ if(conTr){fila(['','  · Bus de la banda',bus.length]);fila(['','  · Por sus medios',prop.length])}
+ if(conAl){fila(['','  · Necesitan alojamiento',aloj.length]);fila(['','  · No necesitan alojamiento',si.filter(u=>resp(u,evId).al==='no').length])}
+ if(incomp.length)fila(['','  · Con la respuesta incompleta',incomp.length],{color:'FFB45309'});
+ fila(['','No asisten',no.length]);fila(['','Sin respuesta',pe.length]);
+ nota('Resumen generado el '+new Date().toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'}),'FF6B7280',9);
  r++;
- titulo(`ASISTEN (${si.length})`);cab(['Nº','Nombre y apellidos','Voz','Transporte','Acompañante (menores)','Teléfono']);
- si.forEach((u,i)=>{const x=resp(u,evId);fila([i+1,nombre(u),S.mi[u]?.voz||'',{bus:'Bus de la banda',propio:'Por sus medios'}[x.tr]||'',x.ac||'',tel(u)],{border:true})});if(!si.length)vacio('Nadie ha confirmado todavía.');
+ titulo(`ASISTEN (${si.length})`);cab(COLS.map(c=>c[0]));
+ si.forEach((u,i)=>persona(i,u,resp(u,evId)));if(!si.length)vacio('Nadie ha confirmado todavía.');
+ if(conTr){r++;
+  const conAc=bus.filter(u=>resp(u,evId).ac).length;
+  titulo(`NECESITAN BUS (${bus.length})`);cab(COLS.map(c=>c[0]));
+  bus.forEach((u,i)=>persona(i,u,resp(u,evId)));if(!bus.length)vacio('Nadie necesita bus.');
+  if(conAc)nota(conAc===1?'1 de ellos es menor y lleva acompañante.':`${conAc} de ellos son menores y llevan acompañante.`)}
+ if(conAl){r++;
+  const conAc=aloj.filter(u=>resp(u,evId).ac).length;
+  titulo(`NECESITAN ALOJAMIENTO (${aloj.length}${conAc?' + '+conAc+' acompañante'+(conAc===1?'':'s'):''})`);cab(COLS.map(c=>c[0]));
+  aloj.forEach((u,i)=>persona(i,u,resp(u,evId)));if(!aloj.length)vacio('Nadie necesita alojamiento.');
+  if(conAc)nota(conAc===1?'1 de ellos es menor: cuenta también con su acompañante.':`${conAc} de ellos son menores: cuenta también con sus acompañantes.`)}
+ if(incomp.length){r++;
+  titulo(`RESPUESTA INCOMPLETA (${incomp.length})`);cab(COLS.map(c=>c[0]));
+  incomp.forEach((u,i)=>persona(i,u,resp(u,evId)));nota('Confirmaron antes de que se añadiera el autobús o el alojamiento. Pídeles que completen la respuesta en la app.')}
  r++;
- const conAc=bus.filter(u=>resp(u,evId).ac).length;
- titulo(`NECESITAN BUS (${bus.length})`);cab(['Nº','Nombre y apellidos','Voz','','Acompañante (menores)','Teléfono']);
- bus.forEach((u,i)=>{const x=resp(u,evId);fila([i+1,nombre(u),S.mi[u]?.voz||'','',x.ac||'',tel(u)],{border:true})});if(!bus.length)vacio('Nadie necesita bus.');
- if(conAc){fila(['',conAc===1?'1 de ellos es menor y lleva acompañante.':`${conAc} de ellos son menores y llevan acompañante.`],{color:'FF6B7280'});ws.mergeCells(r-1,2,r-1,6)}
+ titulo(`NO ASISTEN (${no.length})`);cab(['Nº','Nombre y apellidos','Voz','Motivo','Explicación']);
+ no.forEach((u,i)=>{const x=resp(u,evId);const row=fila([i+1,nombre(u),S.mi[u]?.voz||'',x.t||'',x.m||''],{border:true});if(NC>5)ws.mergeCells(r-1,5,r-1,NC)});if(!no.length)vacio('Nadie ha comunicado ausencia.');
  r++;
- titulo(`NO ASISTEN (${no.length})`);cab(['Nº','Nombre y apellidos','Voz','Motivo','Explicación','']);
- no.forEach((u,i)=>{const x=resp(u,evId);fila([i+1,nombre(u),S.mi[u]?.voz||'',x.t||'',x.m||'',''],{border:true})});if(!no.length)vacio('Nadie ha comunicado ausencia.');
- r++;
- titulo(`SIN RESPUESTA (${pe.length})`);cab(['Nº','Nombre y apellidos','Voz','','','Teléfono']);
- pe.forEach((u,i)=>{fila([i+1,nombre(u),S.mi[u]?.voz||'','','',tel(u)],{border:true})});if(!pe.length)vacio('Han respondido todos.');
+ titulo(`SIN RESPUESTA (${pe.length})`);cab(pad(['Nº','Nombre y apellidos','Voz']).map((v,i)=>i===NC-1?'Teléfono':v));
+ pe.forEach((u,i)=>{const v=pad([i+1,nombre(u),S.mi[u]?.voz||'']);v[NC-1]=tel(u);fila(v,{border:true})});if(!pe.length)vacio('Han respondido todos.');
  ws.views=[{showGridLines:false}];
  const buf=await wb.xlsx.writeBuffer();
  const nom=`Resumen ${e.fecha} ${(e.titulo||TIPO[e.tipo]||'evento')}`.replace(/[^\p{L}\p{N} ._-]/gu,'').slice(0,80)+'.xlsx';
@@ -1203,7 +1251,7 @@ document.addEventListener('click',async ev=>{
   const u=b.dataset.para||S.uid;
   if(S.ev[id]&&cerrado(S.ev[id])){toast('El plazo para responder ya se cerró');return}
   if(a==='no'){abrirForm('nof',id,u);return}
-  if(S.ev[id]?.tipo==='actuacion'){abrirForm('sif',id,u);return}
+  if(pideCampos(u,S.ev[id])){abrirForm('sif',id,u);return}
   (S.resp[u]=S.resp[u]||{})[id]={e:'si'};
   close();render(true);enviar('responder',{eventoId:id,e:'si',para:u},u===S.uid?'Asistencia confirmada':'Asistencia de '+nomCorto(u)+' confirmada').catch(()=>{});return}
  if(a==='si-form'||a==='no-form'){const k=b.dataset.k;document.querySelectorAll('#dlg form.sif,#dlg form.nof').forEach(x=>x.hidden=true);const f=$(`#${a==='si-form'?'sif':'nof'}-${k}`);if(f){f.hidden=false;const c=f.querySelector('select,input');c&&c.focus()}return}
@@ -1275,7 +1323,7 @@ document.addEventListener('click',async ev=>{
  if(a==='inv-uno'){const u=b.dataset.u;b.disabled=true;enviar('invitar',{email:u}).then(r=>{S.inv={...S.inv,lista:r.lista,cuota:r.cuota,cola:r.enCola};toast(r.enviados?'Invitación enviada a '+u:r.enCola?'Sin cupo hoy: queda en cola':'No se pudo enviar a '+u);render(true)}).catch(()=>{});return}
  if(a==='quitar-gest'){const u=b.dataset.u;if(!await ask('¿Quitar a '+u+' de la junta?','Quitar'))return;enviar('gestores',{email:u,quitar:true},'Gestor quitado').then(cargar).catch(()=>{});return}
  if(a==='csv-comp'){const yr=new Date().getFullYear();csv('componentes.csv',[['Correo de acceso','Correo del tutor','Nombre del tutor','Teléfono del tutor','Cargo','Nombre','Apellidos','Nacimiento','Teléfono','Correo de contacto','Voz','Año ingreso','Antigüedad','Chaqueta','Talla','Gala/mantolín','Instrumento (o corneta Do/Re)','Nº de serie','Corneta de pistones','Nº de serie pistones','Ficha completada','Asistencia %','Observaciones'],...mis().sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)).map(m=>[sinCorreo(m.id)?'':m.id,m.tutor||'',m.tutorNombre||'',m.tutorTelefono||'',m.cargo||'Componente',m.nombre,m.apellidos,m.nacimiento,m.telefono,m.emailContacto,m.voz,m.ingreso,m.ingreso?yr-m.ingreso:'',ETQC[m.chaqueta]||'',m.talla,ETQC[m.mantolin]||'',ETQC[m.instrumento]||'',m.nserie,ETQC[m.cornetaPistones]||'',m.seriePistones,m.fichaCompleta||'',statsDe(m.id).pct??'',m.obs])]);return}
- if(a==='csv-asis'){const e={id:S.asisEv,...S.ev[S.asisEv]};const mk=S.ctl[e.id]||{};csv(`asistencia-${e.fecha}.csv`,[['Componente','Voz','Respuesta','Motivo','Control'],...cuenta(e).ids.map(u=>{const r=resp(u,e.id);return [nombre(u),S.mi[u]?.voz||'',r?.e==='si'?'Asistirá':r?.e==='no'?'No asistirá':'Sin respuesta',r?.e==='no'?(r.t||'')+(r.m?': '+r.m:''):'',{p:'Presente',f:'Falta',j:'Justificada'}[mk[u]]||'']})]);return}
+ if(a==='csv-asis'){const e={id:S.asisEv,...S.ev[S.asisEv]};const mk=S.ctl[e.id]||{};csv(`asistencia-${e.fecha}.csv`,[['Componente','Voz','Respuesta','Detalle','Motivo','Control'],...cuenta(e).ids.map(u=>{const r=resp(u,e.id);return [nombre(u),S.mi[u]?.voz||'',r?.e==='si'?'Asistirá':r?.e==='no'?'No asistirá':'Sin respuesta',detResp(r,e)+(faltaResp(r,e)?(detResp(r,e)?' · ':'')+'falta indicar '+faltaResp(r,e):''),r?.e==='no'?(r.t||'')+(r.m?': '+r.m:''):'',{p:'Presente',f:'Falta',j:'Justificada'}[mk[u]]||'']})]);return}
 });
 $('#ov').addEventListener('click',e=>{if(e.target.id==='ov'){close();if(askRes){askRes(false);askRes=null}}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#ov').classList.contains('on')){close();if(askRes){askRes(false);askRes=null}}});
@@ -1292,6 +1340,7 @@ document.addEventListener('change',e=>{
  if(t.id==='cvoz'){S.compVoz=t.value;render(true)}
  if(t.id==='fsel'){if(S.fEd&&S.fEd.dirty&&!confirmarCambio())t.value=fId();else{S.fSel=t.value;S.fEd=null;S.fPick=null;render(true)}}
  if(t.id==='aev'){S.asisEv=t.value;S.asisFiltro='';render(true)}
+ if(t.name==='tipo'&&t.closest('#evf')){const w=$('#ev-of');if(w)w.hidden=t.value!=='actuacion'}
  if(t.id==='bfiles'){bulkLeer(t.files);t.value='';if(!bulk)toast('En esa carpeta no hay PDF ni imágenes');S.dirty=false;render(true);return}
  if(bulk&&!bulk.busy){
   if(t.classList.contains('bkn')){bulk.files[+t.dataset.i].num=t.value;bulk.files[+t.dataset.i].forzar=false;listaBulk()}
@@ -1312,8 +1361,8 @@ document.addEventListener('submit',async e=>{
  if(f.id==='otp2'){const c=$('#otp-c').value.replace(/\D/g,'');const btn=f.querySelector('button');btn.disabled=true;
   try{const r=await apiPub('verificarCodigo',{email:otpEmail,codigo:c});guardarToken(r.token);$('#main').innerHTML='<p class="mut">Cargando la agrupación…</p>';cargar()}
   catch(err){toast(err.msg||'Código incorrecto');btn.disabled=false}return}
- if(f.classList.contains('sif')){const id=f.dataset.id,u=f.dataset.para||S.uid,k=f.dataset.k,ev=S.ev[id];const tr=f.querySelector(`input[name="si-${k}-tr"]:checked`)?.value;const acEl=$(`#si-${k}-ac`),ac=(acEl?.value||'').trim();if(!tr){toast('Indica si va en el bus de la banda o por sus medios');return}if(esMenor(u,ev.fecha)&&!ac){toast('Indica el nombre del acompañante');acEl&&acEl.focus();return}
-  (S.resp[u]=S.resp[u]||{})[id]={e:'si',tr,ac};close();render(true);enviar('responder',{eventoId:id,e:'si',tr,ac,para:u},u===S.uid?'Asistencia confirmada':'Asistencia de '+nomCorto(u)+' confirmada').catch(()=>{});return}
+ if(f.classList.contains('sif')){const id=f.dataset.id,u=f.dataset.para||S.uid,k=f.dataset.k,ev=S.ev[id];const o=ofrece(ev),tr=o==='nada'?'':f.querySelector(`input[name="si-${k}-tr"]:checked`)?.value||'',al=o==='bus_aloj'?f.querySelector(`input[name="si-${k}-al"]:checked`)?.value||'':'';const acEl=$(`#si-${k}-ac`),ac=(acEl?.value||'').trim();if(o!=='nada'&&!tr){toast('Indica si va en el bus de la banda o por sus medios');return}if(o==='bus_aloj'&&!al){toast('Indica si necesita el alojamiento de la banda');return}if(esMenor(u,ev.fecha)&&!ac){toast('Indica el nombre del acompañante');acEl&&acEl.focus();return}
+  (S.resp[u]=S.resp[u]||{})[id]={e:'si',tr,ac,al};close();render(true);enviar('responder',{eventoId:id,e:'si',tr,ac,al,para:u},u===S.uid?'Asistencia confirmada':'Asistencia de '+nomCorto(u)+' confirmada').catch(()=>{});return}
  if(f.classList.contains('nof')){const id=f.dataset.id,u=f.dataset.para||S.uid,k=f.dataset.k,t=$(`#nomot-${k}`).value,m=$(`#notxt-${k}`).value.trim();if(!t){toast('Elige el motivo de la ausencia');$(`#nomot-${k}`).focus();return}if(!m){toast('Explica brevemente el motivo');$(`#notxt-${k}`).focus();return}
 (S.resp[u]=S.resp[u]||{})[id]={e:'no',t,m:m.slice(0,500)};close();render(true);enviar('responder',{eventoId:id,e:'no',t,m:m.slice(0,500),para:u},'Ausencia comunicada a la junta').catch(()=>{});return}
  if(f.id==='tutf'){const nombreT=$('#tu-nombre').value.trim(),tel=$('#tu-tel').value.trim();if(!nombreT){toast('Escribe tu nombre y apellidos');return}if(tel.replace(/\D/g,'').length<9){toast('Escribe un teléfono válido');return}
@@ -1341,6 +1390,7 @@ document.addEventListener('submit',async e=>{
   const all=$('#ev-all').checked;const vs=all?[]:[...document.querySelectorAll('#ev-vs input:checked')].map(i=>i.value);
   if(!all&&!vs.length){toast('Elige al menos una voz o toda la agrupación');return}
   const base={tipo:f.querySelector('input[name=tipo]:checked').value,titulo:g('#ev-tit'),fecha:g('#ev-f'),hora:g('#ev-h'),horaFin:g('#ev-hf'),lugar:g('#ev-l'),uniformidad:g('#ev-u'),notas:g('#ev-n'),voces:vs};
+  base.ofrece=base.tipo==='actuacion'?(f.querySelector('input[name=ofrece]:checked')?.value||'bus'):'';
   if(!base.fecha){toast('Indica la fecha');return}
   const fechas=[base.fecha];const rep=!id&&$('#ev-rep')?.value;
   if(rep){let d=pdate(base.fecha);const fin=pdate(rep);for(let i=0;i<60;i++){d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+7);if(d>fin)break;fechas.push(dkey(d))}}
@@ -1366,7 +1416,7 @@ document.addEventListener('submit',async e=>{
   const msg=[ok?(ok===1?'1 partitura subida':ok+' partituras subidas'):'',okG?'guion guardado en Dirección musical':''].filter(Boolean).join(' y ');if(msg)toast(msg[0].toUpperCase()+msg.slice(1));return}
  if(f.id==='cfgf'){const c={nombre:$('#cf-nombre').value.trim(),subtitulo:$('#cf-sub').value.trim()};S.cfg={...S.cfg,...c};applyCfg();S.dirty=false;render(true);enviar('guardarConfig',{cfg:c},'Ajustes guardados').catch(()=>{});return}
  if(f.id==='gestf'){const em=$('#gest-em').value.trim();S.dirty=false;enviar('gestores',{email:em},'Gestor añadido').then(cargar).catch(()=>{});return}
- if(f.id==='rpf'){const u=f.dataset.u,e=f.querySelector('input[name=rp]:checked').value,t=$('#rp-t').value,m=$('#rp-m').value.trim();const ev=S.asisEv,act=S.ev[ev]?.tipo==='actuacion';const tr=f.querySelector('input[name=rp-tr]:checked')?.value||'',ac=($('#rp-ac')?.value||'').trim();if(e==='no'&&(!t||!m)){toast('Indica el motivo y la explicación');return}if(e==='si'&&act&&!tr){toast('Indica si va en el bus o por sus medios');return}if(e==='si'&&act&&esMenor(u,S.ev[ev].fecha)&&!ac){toast('Indica el nombre del acompañante');return}(S.resp[u]=S.resp[u]||{})[ev]=e==='si'?{e:'si',tr,ac}:{e:'no',t,m};close();render(true);enviar('responderPor',{email:u,eventoId:ev,e,t,m,tr,ac},'Respuesta registrada').catch(()=>{});return}
+ if(f.id==='rpf'){const u=f.dataset.u,e=f.querySelector('input[name=rp]:checked').value,t=$('#rp-t').value,m=$('#rp-m').value.trim();const ev=S.asisEv,act=S.ev[ev]?.tipo==='actuacion';const o=act?ofrece(S.ev[ev]):'',tr=o&&o!=='nada'?f.querySelector('input[name=rp-tr]:checked')?.value||'':'',al=o==='bus_aloj'?f.querySelector('input[name=rp-al]:checked')?.value||'':'',ac=($('#rp-ac')?.value||'').trim();if(e==='no'&&(!t||!m)){toast('Indica el motivo y la explicación');return}if(e==='si'&&act&&o!=='nada'&&!tr){toast('Indica si va en el bus o por sus medios');return}if(e==='si'&&o==='bus_aloj'&&!al){toast('Indica si necesita el alojamiento de la banda');return}if(e==='si'&&act&&esMenor(u,S.ev[ev].fecha)&&!ac){toast('Indica el nombre del acompañante');return}(S.resp[u]=S.resp[u]||{})[ev]=e==='si'?{e:'si',tr,ac,al}:{e:'no',t,m};close();render(true);enviar('responderPor',{email:u,eventoId:ev,e,t,m,tr,ac,al},'Respuesta registrada').catch(()=>{});return}
  if(f.id==='altaf'){const emails=$('#al-em').value.split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);const nombres=$('#al-sc').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!emails.length&&!nombres.length){toast('Escribe al menos un correo o un nombre');return}const voz=$('#al-voz').value,cargo=$('#al-cargo').value,tutor=$('#al-tutor').value.trim().toLowerCase(),tutorNombre=$('#al-tutorn').value.trim();close();enviar('altas',{emails,nombres,voz,cargo,tutor,tutorNombre}).then(n=>{toast(n.length?`${n.length} dado${n.length===1?'':'s'} de alta`:'Esos correos ya estaban dados de alta');cargar()}).catch(()=>{});return}
 });
 
