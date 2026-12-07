@@ -1108,10 +1108,12 @@ async function generarLibro(f){
  const partes=nom1.split(' '),l1=partes.slice(0,-1).join(' ')||nom1,l2=partes.length>1?partes[partes.length-1]:'';
  const hE=330,xE=110;if(esc1){const w=esc1.width*hE/esc1.height;pc.drawImage(esc1,{x:xE,y:(A4[1]-hE)/2,width:w,height:hE})}
  const xT=xE+(esc1?esc1.width*hE/esc1.height:0)+60,yC=A4[1]/2;
- pc.drawText(l1,{x:xT,y:yC+30,size:Math.min(40,(A4[0]-xT-50)/Math.max(1,fT.widthOfTextAtSize(l1,1))),font:fT,color:blanco});
- if(l2)pc.drawText(l2,{x:xT,y:yC-14,size:40,font:fT,color:blanco});
- pc.drawRectangle({x:xT,y:yC-40,width:80,height:1.2,color:plata});
- pc.drawText(nom2,{x:xT,y:yC-72,size:22,font:fR,color:plata});
+ // «Cautivo», la línea y «Toledo», centrados respecto a «Agrupación Musical»
+ const szT=Math.min(40,(A4[0]-xT-50)/Math.max(1,fT.widthOfTextAtSize(l1,1))),w1=fT.widthOfTextAtSize(l1,szT),xc=xT+w1/2;
+ pc.drawText(l1,{x:xT,y:yC+30,size:szT,font:fT,color:blanco});
+ if(l2)pc.drawText(l2,{x:xc-fT.widthOfTextAtSize(l2,szT)/2,y:yC-14,size:szT,font:fT,color:blanco});
+ pc.drawRectangle({x:xc-40,y:yC-40,width:80,height:1.2,color:plata});
+ pc.drawText(nom2,{x:xc-fR.widthOfTextAtSize(nom2,22)/2,y:yC-72,size:22,font:fR,color:plata});
  if(dc)out.addPage(A4); // dorso de la portada en blanco
  // Las obras, en el orden de los repertorios
  for(const [k] of LIBRO_SEC)for(const it of secs[k]){if(it.ref||!it.pags)continue;for(const sx of it.src){
