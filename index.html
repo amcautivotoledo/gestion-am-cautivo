@@ -430,6 +430,9 @@ function statsDe(uid){
  const t=p+f+j;return {p,f,j,t,pct:t?Math.round(p*100/t):null};
 }
 
+// Resumen de lo que ha respondido a sus próximas convocatorias (no cuenta como asistencia hasta que la junta pasa lista)
+function proxConf(u){const voz=S.mi[u]?.voz||'';const fs=evs().filter(e=>!pasado(e)&&conv(e,voz));if(!fs.length)return '';let si=0,no=0;for(const e of fs){const r=resp(u,e.id);if(r?.e==='si')si++;else if(r?.e==='no')no++}const pe=fs.length-si-no;
+ return `<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px"><p style="margin:0 0 4px;font-size:14px"><b>Próximas convocatorias (${fs.length})</b></p><p style="margin:0;font-size:14px"><span class="st si">${si} confirmada${si===1?'':'s'}</span> · <span class="st no">${no} no asistirás</span>${pe?` · <span class="st pe">${pe} sin responder</span>`:''}</p><p class="mut" style="font-size:13px;margin:6px 0 0">Confirmar no cuenta como asistencia: cuenta cuando la junta pasa lista después del ensayo.</p></div>`}
 /* ---------- views ---------- */
 const V={};
 V.inicio=()=>{
@@ -456,7 +459,7 @@ V.inicio=()=>{
  }
  const st=statsDe(S.uid);
  const np=Object.values(S.part).filter(p=>verPart(p)).length;
- if(P().length>1||(P().length===1&&P()[0]!==S.uid))h+=`<div class="pan"><h3>Asistencia</h3>${P().map(u=>{const s=statsDe(u);return `<div class="file"><span class="nm"><b>${esc(nombre(u))}</b> <span class="mut">· ${esc(S.mi[u]?.voz||'')}</span></span><span>${s.t?s.pct+'% · '+s.p+' de '+s.t:'<span class="mut">sin registros</span>'}</span></div>`}).join('')}</div>`;else if(S.esComp)h+=`<div class="pan"><h3>Tu asistencia</h3>${st.t?`<p style="margin:8px 0 6px"><b style="font-family:'Cormorant Garamond',serif;font-size:40px;font-weight:600;color:var(--ice)">${st.pct}%</b> <span class="mut">· ${st.p} de ${st.t} convocatorias</span></p><div class="meter"><i style="width:${st.pct}%"></i></div><p class="mut" style="font-size:14px">${st.f} faltas · ${st.j} justificadas</p>`:'<p class="mut">Aún no hay asistencias registradas.</p>'}</div>`;
+ if(P().length>1||(P().length===1&&P()[0]!==S.uid))h+=`<div class="pan"><h3>Asistencia</h3>${P().map(u=>{const s=statsDe(u);return `<div class="file"><span class="nm"><b>${esc(nombre(u))}</b> <span class="mut">· ${esc(S.mi[u]?.voz||'')}</span></span><span>${s.t?s.pct+'% · '+s.p+' de '+s.t:'<span class="mut">sin registros</span>'}</span></div>`}).join('')}</div>`;else if(S.esComp)h+=`<div class="pan"><h3>Tu asistencia</h3>${st.t?`<p style="margin:8px 0 6px"><b style="font-family:'Cormorant Garamond',serif;font-size:40px;font-weight:600;color:var(--ice)">${st.pct}%</b> <span class="mut">· presente en ${st.p} de ${st.t} convocatorias</span></p><div class="meter"><i style="width:${st.pct}%"></i></div><p class="mut" style="font-size:14px">${st.f} falta${st.f===1?'':'s'} · ${st.j} justificada${st.j===1?'':'s'}</p>`:'<p class="mut" style="margin:8px 0 6px">La junta aún no ha pasado lista en ningún ensayo o actuación tuyo ya celebrado. Tu porcentaje aparecerá aquí cuando lo haga.</p>'}${proxConf(S.uid)}</div>`;
  const fam=P().length>1||(P().length===1&&P()[0]!==S.uid);
  h+=`${sinPart()?'':`<div class="pan"><h3>${S.ver||fam?'Partituras':'Partituras de tu voz'}</h3><p style="margin:6px 0 10px">${np} archivo${np===1?'':'s'} disponible${np===1?'':'s'}${!S.ver&&!fam&&miVoz()?' para '+esc(miVoz()):''}.</p><a class="btn" href="#partituras">Ver partituras</a></div>`}</div></div>`;
  return h;
@@ -595,7 +598,7 @@ V.componentes=()=>{
 V.asistencia=()=>{
  const all=evs();
  if(!all.length)return '<div class="head"><h2>Asistencia</h2></div><div class="empty">Crea un ensayo o actuación para controlar la asistencia.</div>';
- if(!S.ev[S.asisEv]){const past=all.filter(pasado);S.asisEv=(past[past.length-1]||all[0]).id}
+ if(!S.ev[S.asisEv]){const fut=all.filter(x=>!pasado(x)),past=all.filter(pasado);S.asisEv=(fut.find(x=>x.tipo==='ensayo')||fut[0]||past[past.length-1]||all[0]).id}
  const e={id:S.asisEv,...S.ev[S.asisEv]};const c=cuenta(e);const mk=S.ctl[e.id]||{};
  const rows=c.ids.map(u=>({u,voz:S.mi[u]?.voz||''})).sort((a,b)=>vozOrd(a.voz)-vozOrd(b.voz)||nombre(a.u).localeCompare(nombre(b.u),'es'));
  const np=rows.filter(r=>mk[r.u]==='p').length,nf=rows.filter(r=>mk[r.u]==='f').length,nj=rows.filter(r=>mk[r.u]==='j').length;
@@ -1008,7 +1011,7 @@ function filtrar(){
  if(cq)for(const r of document.querySelectorAll('tr[data-s]'))r.hidden=!!cq.value&&!r.dataset.s.includes(cq.value.toLowerCase());
  const mq=$('#mq');if(mq)for(const r of document.querySelectorAll('.marcha'))r.hidden=!!mq.value&&!r.dataset.s.includes(norm(mq.value));
 }
-function go(){if(!S.loaded||!token)return;let h=location.hash.slice(1);S.jArea='';S.jSec='';S.jSub='';if(h.startsWith('junta/')){const [ar,sec,sub]=h.slice(6).split('/');S.jArea=AREAS.some(a=>a[0]===ar)?ar:'';S.jSec=S.jArea&&SECS[S.jArea].some(x=>x[0]===sec)?sec:'';S.jSub=REP.some(r=>r[0]===sub)?sub:'';h='junta'}if(h==='junta'&&!S.ver)h='inicio';S.view=V[h]?h:'inicio';S.dirty=false;render(true);window.scrollTo(0,0)}
+function go(){if(!S.loaded||!token)return;let h=location.hash.slice(1);S.jArea='';S.jSec='';S.jSub='';if(h.startsWith('junta/')){const [ar,sec,sub]=h.slice(6).split('/');S.jArea=AREAS.some(a=>a[0]===ar)?ar:'';S.jSec=S.jArea&&SECS[S.jArea].some(x=>x[0]===sec)?sec:'';S.jSub=REP.some(r=>r[0]===sub)?sub:'';h='junta'}if(h==='junta'&&!S.ver)h='inicio';if(h==='asistencia'&&S.view!=='asistencia'&&!S.asisFijo)S.asisEv='';S.asisFijo=false;/* al entrar en la pestaña se abre el próximo ensayo, salvo que se venga de «Pasar lista» de un evento */S.view=V[h]?h:'inicio';S.dirty=false;render(true);window.scrollTo(0,0)}
 window.addEventListener('hashchange',go);
 
 /* ---------- event modal ---------- */
@@ -1483,7 +1486,7 @@ document.addEventListener('click',async ev=>{
  if(a==='lista-bus'||a==='lista-aloj'){const D=datosAct(id),e=D.e;modal(`<h2>${esc(e.titulo||'Actuación')}</h2><p class="mut">${esc(cap(fLarga(e.fecha)))}${e.lugar?' · '+esc(e.lugar):''} · ${pillEstado(e)}</p>${a==='lista-bus'?listaPersonas(`En el bus de la banda · ${D.bus.length+D.acBus} plazas`,D.bus,D)+listaPersonas('Por sus medios',D.prop,D)+(D.sinTr.length?listaPersonas('Sin indicar cómo van',D.sinTr,D):''):listaPersonas(`Necesitan alojamiento · ${D.aloj.length+D.acAloj} personas`,D.aloj,D,u=>{const ed=edadEn(S.mi[u]?.nacimiento,e.fecha);return ed!=null&&ed<18?`<span class="pill pro" style="font-size:12px">${ed} años</span>`:''})+listaPersonas('No necesitan',D.noAloj,D)+(D.sinAl.length?listaPersonas('Sin indicar',D.sinAl,D):'')}<div class="acts" style="margin-top:14px"><button class="btn" data-act="${a==='lista-bus'?'xls-bus':'xls-aloj'}" data-id="${esc(id)}">Descargar Excel</button></div>`);return}
  if(a==='listado'){if(!await ask('¿Enviar ahora el listado en PDF a Dirección Musical?','Enviar'))return;toast('Enviando listado…');enviar('enviarListado',{id}).then(r=>toast('Listado enviado a '+(r?.enviadoA||[]).join(', '))).catch(()=>{});return}
  if(a==='del-ev'){if(!await ask('¿Eliminar este evento?'))return;delete S.ev[id];render(true);enviar('borrarEvento',{id},'Evento eliminado').catch(()=>{});return}
- if(a==='ir-asis'){S.asisEv=id;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}
+ if(a==='ir-asis'){S.asisEv=id;S.asisFijo=true;close();location.hash='asistencia';if(S.view==='asistencia')render(true);return}
  if(a==='cfiltro'){S.compFiltro=b.dataset.f;if(b.dataset.todo||!b.dataset.f)S.compVoz='';render(true);return}
  if(a==='cvozf'){S.compVoz=S.compVoz===b.dataset.v?'':b.dataset.v;render(true);return}
  if(a==='fpick'){const u=b.dataset.u;S.fPick=S.fPick&&S.fPick.email===u&&!S.fPick.seat?null:{email:u};render(true);return}
