@@ -138,6 +138,7 @@ const ACCIONES = {
   responderPor: { escribe: true, gestor: true, run: responderPor_ },
   guardarEvento: { escribe: true, gestor: true, run: guardarEvento_ },
   cerrarEvento: { escribe: true, gestor: true, run: cerrarEvento_ },
+  partituraArchivo: { run: partituraArchivo_ },
   borrarEvento: { escribe: true, gestor: true, run: borrarEvento_ },
   marcar: { escribe: true, gestor: true, run: marcar_ },
   subirPartitura: { escribe: true, gestor: true, run: subirPartitura_ },
@@ -246,6 +247,8 @@ function cargar_(req, yo) {
     partituras: partituras,
     formaciones: formacionesPara_(comps),
     marchas: yo.ver ? marchas_() : [],
+    // Para el libro de partituras: qué obra va en cada repertorio (solo títulos), para todos
+    repertorio: marchas_().map(function (m) { return { titulo: m.titulo, repertorios: m.repertorios }; }),
     registros: yo.ver ? registros_() : [],
     solicitudes: yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
@@ -262,6 +265,19 @@ function listaGestores_(comps) {
 
 /* Bombardino y Tuba ven también las partituras de su versión en Sib. */
 const VOZ_EXTRA = { 'Bombardino': ['Bombardino en Sib'], 'Tuba': ['Tuba en Sib'] };
+/* Archivo de una partitura (para montar el libro en PDF): solo si alguna de las personas del usuario la puede ver. */
+function partituraArchivo_(req, yo) {
+  const p = filas_('Partituras').filter(function (x) { return x.id === req.id; })[0];
+  if (!p || !p.fileId) throw new Error('La partitura ya no existe');
+  if (!yo.ver) {
+    const personas = (yo.componente ? [yo.email] : []).concat(yo.tutelados || []);
+    const voces = componentes_().filter(function (c) { return personas.indexOf(c.email) >= 0; }).map(function (c) { return c.voz; });
+    if (!voces.some(function (v) { return vePartitura_(p.voz, v); })) throw new Error('No tienes acceso a esta partitura');
+  }
+  const b = DriveApp.getFileById(p.fileId).getBlob();
+  return { nombre: p.nombre || b.getName(), tipo: b.getContentType(), datos: Utilities.base64Encode(b.getBytes()) };
+}
+
 function vePartitura_(vozPartitura, vozComp) {
   if (vozComp === DIRMUS) return true;
   if (!vozComp || sinInst_(vozComp)) return false;

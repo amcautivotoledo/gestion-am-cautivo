@@ -377,7 +377,7 @@ function aplicar(d){
  S.ctl={};for(const a of d.asistencia||[])if(a.v)(S.ctl[a.eventoId]=S.ctl[a.eventoId]||{})[a.email]=a.v;
  S.form={};for(const f of d.formaciones||[])if(f&&f.id)S.form[f.id]={...f,config:f.config||{},asig:f.asig||{},nombres:f.nombres||{}};
  S.part={};for(const p of d.partituras||[])S.part[p.id]={...p,bytes:+p.bytes||0};
- S.copias=d.copias||null;S.dirMus=!!d.yo.dirMusical;S.reg={};for(const r of d.registros||[])S.reg[r.id]=r;S.sol=d.solicitudes||null;S.marchas={};for(const m of d.marchas||[])S.marchas[m.id]=m;
+ S.copias=d.copias||null;S.dirMus=!!d.yo.dirMusical;S.reg={};for(const r of d.registros||[])S.reg[r.id]=r;S.sol=d.solicitudes||null;S.marchas={};for(const m of d.marchas||[])S.marchas[m.id]=m;S.rep=d.repertorio||(d.marchas||[]).map(m=>({titulo:m.titulo,repertorios:m.repertorios}));
  applyCfg();
  $('#upd').hidden=false;if(!S.loaded){S.loaded=true;go()}else render();
 }
@@ -482,7 +482,7 @@ V.partituras=()=>{
  if(sinPart())return '<div class="empty"><h3>Sin partituras</h3><p>El grupo de banderín y escoltas no tiene partituras. Consulta el calendario para tus convocatorias.</p></div>';
  let h=`<div class="head"><div><h2>${S.ver?'Partituras':'Mis partituras'}</h2>${!S.ver?`<p class="mut" style="margin:4px 0 0">${P().length>1||(P().length===1&&P()[0]!==S.uid)?'Partituras de '+P().map(u=>esc(nomCorto(u))+' ('+esc(S.mi[u]?.voz||'sin voz')+')').join(', '):miVoz()?'Voz: '+esc(miVoz())+' · también ves las comunes'+(PERC.includes(miVoz())?' y las de toda la percusión':'')+(VOZ_EXTRA[miVoz()]?' y las de '+esc(VOZ_EXTRA[miVoz()].join(', ')):''):'Indica tu voz en tu ficha para ver tus partituras.'}</p>`:''}</div><div class="sp"></div>`;
  if(S.ver)h+=`<select class="flt" id="pvoz" aria-label="Filtrar por voz" style="width:auto"><option value="">Todas las partituras</option>${partOpts(S.partVoz)}</select>`;
- h+=`<input type="search" class="q" id="pq" placeholder="Buscar obra…" style="width:auto"></div>`;
+ h+=`<input type="search" class="q" id="pq" placeholder="Buscar obra…" style="width:auto">${Object.keys(S.part).length&&(S.ver||P().some(u=>S.mi[u]?.voz&&!sinInst(S.mi[u].voz)))?`<button class="btn pri" data-act="libro">${S.ver?'Generar libro (PDF)':'Generar mi libro (PDF)'}</button>`:''}</div>`;
  if(S.gestor)h+=`<div class="pan" style="margin-bottom:22px"><h3>Subir partituras</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Elige la obra y selecciona uno o varios PDF. Si el nombre del archivo contiene la voz (por ejemplo «Trompeta 1»), se asigna sola. Indica también si es la versión <b>sin número</b> o <b>con número</b> (si el nombre lleva «con números» o «sin números», se marca solo). Elige «Guion» para el guion del director: solo lo verá Dirección musical.</p><form id="upf" class="f"><div><label for="uobra">Obra</label><input type="text" id="uobra" required list="obras" autocomplete="off"><datalist id="obras">${[...new Set([...Object.values(S.part).map(p=>p.obra),...Object.values(S.marchas||{}).map(m=>m.titulo)])].map(o=>`<option value="${esc(o)}">`).join('')}</datalist></div><div><label for="ufiles">Archivos (PDF o imagen)</label><input type="file" id="ufiles" accept="application/pdf,image/*" multiple></div><div class="w" id="uplist"></div><div class="w" id="uprep" hidden></div><div class="w" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn pri" id="upbtn">Subir</button><button type="button" class="btn" id="updesc" data-act="up-descartar">Descartar</button></div></form></div>`;
  if(S.gestor)h+=`<div class="pan" style="margin-bottom:22px"><h3>Carga masiva</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Para meter muchas obras de golpe. Elige la carpeta que contiene <b>una carpeta por marcha</b> (o la carpeta de una sola marcha). El título de la obra sale del nombre de su carpeta; «con número» o «sin número», de las subcarpetas (o del nombre del archivo), y la voz, del nombre del archivo. Revisa la lista antes de subir: lo que tenga dudas se marca en amarillo y no se sube hasta que lo corrijas. Las partituras que ya estén subidas se saltan, así que puedes repetir la carga sin duplicar. Hazlo desde el ordenador: en el móvil no se pueden elegir carpetas.</p><div class="frow" style="gap:8px"><label class="btn" for="bfiles" style="margin:0">${bulk?'Añadir otra carpeta…':'Elegir carpeta…'}</label><input type="file" id="bfiles" webkitdirectory directory multiple hidden></div><div id="bulk" style="margin-top:12px">${bulkHTML()}</div></div>`;
  const todas=Object.entries(S.part).map(([id,p])=>({id,...p})).filter(verPart).filter(p=>!S.partVoz||p.voz===S.partVoz);
@@ -1048,6 +1048,88 @@ function openEvForm(id,fecha){
  <div class="w acts" style="margin:0"><button class="btn pri">${id?'Guardar cambios':'Crear convocatoria'}</button></div></form>`);
 }
 
+/* ---------- Libro de partituras en PDF (portada, índice, Himno Nacional, ordinarias, procesional, fúnebre y Navidad) ---------- */
+function cargarPdfLib(){return window.PDFLib?Promise.resolve():new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';s.onload=res;s.onerror=rej;document.head.appendChild(s)})}
+// El escudo es blanco (para fondo oscuro): para la portada impresa se invierten sus colores
+function escudoOscuro(){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>{const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d');x.drawImage(im,0,0);const d=x.getImageData(0,0,c.width,c.height);for(let i=0;i<d.data.length;i+=4){d.data[i]=255-d.data[i];d.data[i+1]=255-d.data[i+1];d.data[i+2]=255-d.data[i+2]}x.putImageData(d,0,0);c.toBlob(b=>b?b.arrayBuffer().then(a=>res(new Uint8Array(a))):rej(),'image/png')};im.onerror=rej;im.src='escudo.png'})}
+const LIBRO_SEC=[['himno','Himno Nacional'],['ordinario','Marchas ordinarias'],['procesional','Repertorio procesional'],['funebre','Repertorio fúnebre'],['navidad','Repertorio de Navidad'],['otras','Otras obras']];
+const esHimno=t=>/himno nacional|marcha real/.test(norm(t));
+// Qué archivos van en el libro para una voz: por obra, la versión elegida (o la otra si falta) y la parte más concreta de esa voz
+function planLibro(voz,ver,o){
+ const nivel=p=>p.voz===voz?1:(VOZ_EXTRA[voz]||[]).includes(p.voz)?2:p.voz===GPERC?3:4;
+ const porObra={};for(const p of Object.values(S.part))if(vePara(p,voz)){const k=norm(p.obra||'');if(k)(porObra[k]=porObra[k]||[]).push(p)}
+ const elegir=ps=>{const ord=o.otra?[ver,ver==='sin'?'con':'sin','']:[ver,''];for(const n of ord){const c=ps.filter(p=>(p.numeros||'')===n);if(c.length){const m=Math.min(...c.map(nivel));return {files:c.filter(p=>nivel(p)===m).sort((a,b)=>String(a.nombre).localeCompare(String(b.nombre),'es',{numeric:true})),ver:n}}}return null};
+ const reps={};for(const m of S.rep||[])reps[norm(m.titulo)]=(reps[norm(m.titulo)]||[]).concat(m.repertorios||[]);
+ const secs={};LIBRO_SEC.forEach(([k])=>secs[k]=[]);const usada={};
+ const obras=Object.keys(porObra).map(k=>({k,titulo:porObra[k][0].obra,ps:porObra[k]})).sort((a,b)=>a.titulo.localeCompare(b.titulo,'es'));
+ for(const ob of obras){const sel=elegir(ob.ps);if(!sel)continue;const it={...ob,...sel};
+  if(esHimno(ob.titulo)){secs.himno.push(it);usada[ob.k]='himno';continue}
+  const rs=reps[ob.k]||[];for(const [k] of LIBRO_SEC.slice(1,5))if(rs.includes(k)){if(!usada[ob.k]){secs[k].push(it);usada[ob.k]=k}else secs[k].push({...it,ref:usada[ob.k]})}
+  if(!usada[ob.k]&&o.otras){secs.otras.push(it);usada[ob.k]='otras'}}
+ return secs}
+function libroForm(){
+ const ps=P().filter(u=>S.mi[u]?.voz&&!sinInst(S.mi[u].voz));
+ const quien=S.ver?`<div class="w"><label for="lb-v">Voz</label><select id="lb-v">${ps.map(u=>`<option value="${esc(S.mi[u].voz)}" data-n="${esc(nombre(u))}">${esc(nombre(u))} · ${esc(S.mi[u].voz)}</option>`).join('')}${[...VIENTO,...PERC].map(v=>opt(v,'',v)).join('')}</select></div>`:ps.length>1?`<div class="w"><label for="lb-v">Para quién</label><select id="lb-v">${ps.map(u=>`<option value="${esc(S.mi[u].voz)}" data-n="${esc(nombre(u))}">${esc(nombre(u))} · ${esc(S.mi[u].voz)}</option>`).join('')}</select></div>`:`<input type="hidden" id="lb-v" value="${esc(S.mi[ps[0]]?.voz||'')}" data-n="${esc(ps[0]?nombre(ps[0]):'')}">`;
+ modal(`<h2>Libro de partituras</h2><p class="mut">Se genera un PDF listo para imprimir: portada, índice con páginas, Himno Nacional, marchas ordinarias, repertorio procesional, repertorio fúnebre y repertorio de Navidad. Cada obra sale una sola vez; si está en varios repertorios, el índice indica dónde está.</p><form class="f" id="librof">${quien}
+ <div class="w"><fieldset><legend>Versión</legend><div class="radios"><label><input type="radio" name="lb-n" value="sin"${S.partNum==='con'?'':' checked'}> Sin número</label><label><input type="radio" name="lb-n" value="con"${S.partNum==='con'?' checked':''}> Con número</label></div></fieldset></div>
+ <div class="w" style="display:grid;gap:6px"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lb-otra" checked> Si una obra no tiene esa versión, poner la otra</label><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lb-otras" checked> Añadir al final las obras que no están en ningún repertorio</label><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lb-dc"> Preparado para imprimir a doble cara (cada repertorio empieza en página impar)</label></div>
+ <div class="w" id="lb-res"></div><div class="w acts"><button class="btn pri" id="lb-go">Generar PDF</button></div></form>`);
+ const upd=()=>{const v=$('#lb-v').value,ver=document.querySelector('[name=lb-n]:checked').value,secs=planLibro(v,ver,{otra:$('#lb-otra').checked,otras:$('#lb-otras').checked});const n=LIBRO_SEC.reduce((s,[k])=>s+secs[k].filter(x=>!x.ref).length,0),nf=LIBRO_SEC.reduce((s,[k])=>s+secs[k].filter(x=>!x.ref).reduce((t,x)=>t+x.files.length,0),0);$('#lb-res').innerHTML=`<p class="mut" style="margin:0;font-size:14px">${n?`${n} obra${n===1?'':'s'} (${nf} archivo${nf===1?'':'s'}): ${LIBRO_SEC.filter(([k])=>secs[k].some(x=>!x.ref)).map(([k])=>`${{himno:'Himno',ordinario:'Ordinarias',procesional:'Procesional',funebre:'Fúnebre',navidad:'Navidad',otras:'Otras'}[k]} ${secs[k].filter(x=>!x.ref).length}`).join(' · ')}`:'No hay partituras para esta voz con estas opciones.'}</p>`;$('#lb-go').disabled=!n};
+ $('#librof').addEventListener('change',upd);upd()}
+async function generarLibro(f){
+ const vEl=$('#lb-v'),voz=vEl.value,quien=(vEl.tagName==='SELECT'?vEl.selectedOptions[0]?.dataset.n:vEl.dataset.n)||'',ver=f.querySelector('[name=lb-n]:checked').value,dc=$('#lb-dc').checked;
+ const secs=planLibro(voz,ver,{otra:$('#lb-otra').checked,otras:$('#lb-otras').checked}),btn=$('#lb-go'),res=$('#lb-res');btn.disabled=true;
+ const estado=t=>{res.innerHTML=`<p style="margin:0;font-size:14px">${t}</p>`};
+ try{await cargarPdfLib()}catch{toast('No se pudo cargar el generador de PDF. Comprueba la conexión.');btn.disabled=false;return}
+ const {PDFDocument,StandardFonts,rgb}=PDFLib;
+ // 1. Descargar y abrir cada archivo
+ const items=LIBRO_SEC.flatMap(([k])=>secs[k].filter(x=>!x.ref)),total=items.reduce((t,x)=>t+x.files.length,0),fallos=[];let n=0;
+ for(const it of items){it.src=[];for(const p of it.files){n++;estado(`Descargando partituras… ${n} de ${total}`);
+  try{const d=await api('partituraArchivo',{id:p.id});const bin=atob(d.datos),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+   if(/pdf/i.test(d.tipo)||/\.pdf$/i.test(p.nombre)){const doc=await PDFDocument.load(u8,{ignoreEncryption:true});it.src.push({doc,n:doc.getPageCount()})}
+   else if(/png|jpe?g/i.test(d.tipo)||/\.(png|jpe?g)$/i.test(p.nombre))it.src.push({img:u8,png:/png/i.test(d.tipo)||/\.png$/i.test(p.nombre),n:1});
+   else fallos.push(p.nombre+' (formato no admitido)')}
+  catch(e){fallos.push(p.nombre||it.titulo)}}
+  it.pags=it.src.reduce((t,x)=>t+x.n,0)}
+ // 2. Maquetación: portada, índice, separadores y obras con su número de página
+ estado('Montando el libro…');
+ const out=await PDFDocument.create(),A4=[595.28,841.89];
+ const fT=await out.embedFont(StandardFonts.TimesRomanBold),fR=await out.embedFont(StandardFonts.Helvetica),fI=await out.embedFont(StandardFonts.HelveticaOblique),fB=await out.embedFont(StandardFonts.HelveticaBold);
+ const wa=t=>String(t||'').replace(/[‐-―]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x20-\x7E\xA0-\xFF]/g,'');
+ const secsUsadas=LIBRO_SEC.filter(([k])=>secs[k].some(x=>!x.ref&&x.pags));
+ const lineas=[];for(const [k,t] of secsUsadas){lineas.push({sec:k,t});for(const it of secs[k])if(it.ref?secs[it.ref].find(x=>x.k===it.k)?.pags:it.pags)lineas.push({it,k})}
+ const POR=40,nIdx=Math.max(1,Math.ceil(lineas.length/POR));
+ let pag=1+nIdx;if(dc&&pag%2)pag++; // tras portada e índice
+ const pagSec={};
+ for(const [k] of secsUsadas){if(dc&&pag%2)pag++;pagSec[k]=pag+1;pag++;for(const it of secs[k])if(!it.ref&&it.pags){it.pag=pag+1;pag+=it.pags}}
+ const centro=(pg,t,y,f,sz,c=rgb(0,0,0))=>{t=wa(t);const w=f.widthOfTextAtSize(t,sz);pg.drawText(t,{x:(pg.getWidth()-w)/2,y,size:sz,font:f,color:c})};
+ const gris=rgb(.42,.45,.5);
+ // Portada
+ const pc=out.addPage(A4);try{const esc2=await out.embedPng(await escudoOscuro());const h=210,w=esc2.width*h/esc2.height;pc.drawImage(esc2,{x:(A4[0]-w)/2,y:520,width:w,height:h})}catch{}
+ centro(pc,S.cfg.nombre||'Agrupación Musical Cautivo',465,fT,26);if(S.cfg.subtitulo)centro(pc,S.cfg.subtitulo,438,fR,14,gris);
+ centro(pc,'Libro de partituras',370,fT,34);centro(pc,voz,330,fB,18);if(quien)centro(pc,quien,305,fR,14);
+ centro(pc,ver==='con'?'Versión con número':'Versión sin número',280,fI,12,gris);
+ centro(pc,'Generado el '+new Date().toLocaleDateString('es-ES',{day:'numeric',month:'long',year:'numeric'}),70,fR,10,gris);
+ // Índice
+ for(let i=0;i<nIdx;i++){const pg=out.addPage(A4);let y=780;if(!i){pg.drawText('Índice',{x:60,y,size:24,font:fT});y-=36}
+  for(const l of lineas.slice(i*POR,(i+1)*POR)){if(l.sec){y-=4;pg.drawText(wa(l.t),{x:60,y,size:12,font:fB});pg.drawText(String(pagSec[l.sec]),{x:535-fB.widthOfTextAtSize(String(pagSec[l.sec]),12),y,size:12,font:fB});y-=18;continue}
+   const it=l.it,dest=it.ref?secs[it.ref].find(x=>x.k===it.k):it,num=String(dest.pag),f=it.ref?fI:fR;let t=wa(it.titulo)+(it.ref?` (en ${LIBRO_SEC.find(x=>x[0]===it.ref)[1].toLowerCase()})`:'')+(dest.ver&&dest.ver!==ver?(dest.ver==='con'?' · con número':' · sin número'):'');
+   while(f.widthOfTextAtSize(t,10.5)>420&&t.length>4)t=t.slice(0,-2);const x0=74,wt=f.widthOfTextAtSize(t,10.5),wn=fR.widthOfTextAtSize(num,10.5);
+   pg.drawText(t,{x:x0,y,size:10.5,font:f,color:it.ref?gris:rgb(0,0,0)});let pts='';const wp=fR.widthOfTextAtSize('.',10.5);const hueco=535-wn-6-(x0+wt+6);if(hueco>0)pts='.'.repeat(Math.floor(hueco/wp));pg.drawText(pts,{x:x0+wt+6,y,size:10.5,font:fR,color:gris});pg.drawText(num,{x:535-wn,y,size:10.5,font:fR});y-=17}}
+ if(dc&&out.getPageCount()%2)out.addPage(A4);
+ // Separadores y obras
+ for(const [k,t] of secsUsadas){if(dc&&out.getPageCount()%2)out.addPage(A4);
+  const sp=out.addPage(A4);centro(sp,t,430,fT,32);centro(sp,`${secs[k].filter(x=>!x.ref&&x.pags).length} obra${secs[k].filter(x=>!x.ref&&x.pags).length===1?'':'s'}`,395,fR,12,gris);
+  for(const it of secs[k]){if(it.ref||!it.pags)continue;for(const sx of it.src){
+   if(sx.doc){const cp=await out.copyPages(sx.doc,sx.doc.getPageIndices());cp.forEach(pg=>out.addPage(pg))}
+   else{const im=sx.png?await out.embedPng(sx.img):await out.embedJpg(sx.img);const pg=out.addPage(A4),m=24,sc=Math.min((A4[0]-2*m)/im.width,(A4[1]-2*m)/im.height);pg.drawImage(im,{x:(A4[0]-im.width*sc)/2,y:(A4[1]-im.height*sc)/2,width:im.width*sc,height:im.height*sc})}}}}
+ // Números de página (menos en la portada)
+ out.getPages().forEach((pg,i)=>{if(!i)return;const t=String(i+1),w=fR.widthOfTextAtSize(t,9);pg.drawText(t,{x:(pg.getWidth()-w)/2,y:10,size:9,font:fR,color:gris})});
+ out.setTitle(wa(`Libro de partituras · ${voz}`));out.setAuthor(wa(S.cfg.nombre||'AM Cautivo'));
+ const bytes=await out.save(),nom=`Libro de partituras ${voz}${quien?' '+quien:''} ${ver==='con'?'con':'sin'} numero`.replace(/[^\p{L}\p{N} ._-]/gu,'').replace(/\s+/g,' ').trim()+'.pdf';
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));a.download=nom;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
+ estado(`Listo: ${out.getPageCount()} páginas.${fallos.length?` <span style="color:var(--wa)">No se pudieron incluir: ${esc(fallos.join(', '))}.</span>`:''}`);btn.disabled=false;toast('Libro descargado')}
+
 /* ---------- uploads ---------- */
 const norm=s=>String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[º°ª]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 function adivinaVoz(fn){const n=' '+norm(fn.replace(/\.[^.]+$/,''))+' ';let best='',bl=0;for(const v of [...VIENTO,...PERC,GPERC]){const k=norm(v);if(k&&n.includes(' '+k+' ')&&k.length>bl){best=v;bl=k.length}}if(!best&&/(guion|director)/.test(n))best=GUION;else if(!best&&/(general|partitura completa)/.test(n))best=TODAS;return best}
@@ -1384,6 +1466,7 @@ document.addEventListener('click',async ev=>{
   (S.resp[u]=S.resp[u]||{})[id]={e:'si'};
   close();render(true);enviar('responder',{eventoId:id,e:'si',para:u},u===S.uid?'Asistencia confirmada':'Asistencia de '+nomCorto(u)+' confirmada').catch(()=>{});return}
  if(a==='si-form'||a==='no-form'){const k=b.dataset.k;document.querySelectorAll('#dlg form.sif,#dlg form.nof').forEach(x=>x.hidden=true);const f=$(`#${a==='si-form'?'sif':'nof'}-${k}`);if(f){f.hidden=false;const c=f.querySelector('select,input');c&&c.focus()}return}
+ if(a==='libro'){libroForm();return}
  if(a==='xlsx'){resumenExcel(id||S.asisEv);return}
  if(a==='xls-bus'){descargarLibro(libroBus,id);return}
  if(a==='xls-aloj'){descargarLibro(libroAloj,id);return}
@@ -1514,6 +1597,7 @@ document.addEventListener('submit',async e=>{
   if(!S.gestor){if(falta.length){toast('Falta: '+falta.join(', '));return}if(!await ask('Al guardar, la ficha quedará cerrada y solo la junta podrá cambiarla. ¿Están todos los datos bien?','Guardar y cerrar'))return}
   else if(!o.nombre){toast('El nombre es obligatorio');return}
   S.mi[uid]={...(S.mi[uid]||{}),...o,email:uid,...(S.gestor?{}:{fichaCompleta:'ahora'})};S.dirty=false;if(f.id==='fg')close();render(true);enviar('guardarFicha',{email:uid,ficha:o},S.gestor&&falta.length?'Ficha guardada (incompleta: '+falta.length+' datos sin rellenar)':'Ficha guardada').then(cargar).catch(()=>{});return}
+ if(f.id==='librof'){generarLibro(f);return}
  if(f.id==='solrf'){solGuardar(f.dataset.ref,{estado:'Rechazada',motivo:$('#sr-m').value.trim(),fecha:dkey(new Date()),por:S.uid},'Solicitud rechazada y guardada en el histórico');return}
  if(f.id==='solnf'){solGuardar(f.dataset.ref,{obs:$('#sn-o').value.trim()},'Notas guardadas');return}
  if(f.id==='solf'){const ref=f.dataset.ref,g=k=>$(k).value.trim();const comp={nombre:g('#sa-n'),apellidos:g('#sa-a'),email:g('#sa-e').toLowerCase(),voz:$('#sa-v').value,nacimiento:g('#sa-f'),telefono:g('#sa-t'),emailContacto:g('#sa-c'),tutorNombre:g('#sa-tn'),tutor:g('#sa-te').toLowerCase(),tutorTelefono:g('#sa-tt')};
