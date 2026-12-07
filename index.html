@@ -161,6 +161,9 @@ dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;color:var(--ice)}
 .file .nm{flex:1;overflow-wrap:anywhere}
 .up{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,11em) minmax(0,15em);gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px}
 .bkres{font-size:15px}
+.rrss{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:6px 0}
+.rrss-h{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rrss-h span:first-of-type{flex:1;font-weight:600}
 .bkbar{height:8px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:10px}
 .bkbar i{display:block;height:100%;background:var(--ice);transition:width .3s}
 .bkg{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0}
@@ -630,7 +633,7 @@ function invPanel(){
  return h+'</div>';
 }
 /* Junta: gestión global de la banda (solo junta de gobierno y gestores) */
-const AREAS=[['direccion','Dirección musical',['Dirección Musical']],['presidencia','Presidencia',['Presidente','Vicepresidente']],['secretaria','Secretaría',['Secretario/RRSS']],['tesoreria','Tesorería',['Tesorero']],['uniformidad','Uniformidad',['Uniformidad']],['instrumentacion','Instrumentación',['Instrumentos']],['comunicacion','Comunicación',['Comunicación']],['protocolo','Protocolo',['Protocolo']]];
+const AREAS=[['direccion','Dirección musical',['Dirección Musical']],['presidencia','Presidencia',['Presidente','Vicepresidente']],['secretaria','Secretaría y RRSS',['Secretario/RRSS']],['tesoreria','Tesorería',['Tesorero']],['uniformidad','Uniformidad',['Uniformidad']],['instrumentacion','Instrumentación',['Instrumentos']],['comunicacion','Comunicación',['Comunicación']],['protocolo','Protocolo',['Protocolo']]];
 function titulares(a){const ms=Object.keys(S.mi).filter(id=>S.mi[id]&&a[2].includes(S.mi[id].cargo));return a[2].map(c=>[c,ms.filter(id=>S.mi[id].cargo===c).map(nombre)]).filter(x=>x[1].length)}
 function subCargo(a){const t=titulares(a);if(!t.length)return '<span class="mut">Sin asignar</span>';return t.map(([c,ns],i)=>esc((i&&c==='Vicepresidente'?'Vicepresidencia: ':'')+ns.join(', '))).join('<br>')}
 /* Dirección musical: repertorios de marchas con su guion */
@@ -644,14 +647,14 @@ const VOCES_ORD=FUERA.concat(VIENTO,PERC);
 const puede=area=>S.gestor||((AREAS.find(a=>a[0]===area)||[,,[]])[2]).includes(cargoDe(S.uid));
 /* Apartados de cada ámbito: [id, título, vista especial (opcional)] */
 const SECS={
- direccion:[['repertorio','Repertorio',vRepertorio],['estadistica','Estadística de asistencia',vEstad],['listados','Listados de ensayos']],
+ direccion:[['repertorio','Repertorio',vRepertorio],['listados','Listado de ensayos'],['estadistica','Estadísticas de asistencia',vEstad]],
  presidencia:[['presupuestos','Presupuestos'],['contactos','Contactos de hermandades'],['contratos','Contratos firmados']],
- secretaria:[['personal','Listado del personal',vPersonal],['asis-actuaciones','Asistencia a actuaciones'],['estatutos','Estatutos firmados',vEstatutos],['solicitudes','Solicitudes de incorporación',vSolicitudes]],
+ secretaria:[['personal','Listado de personal',vPersonal],['asis-actuaciones','Asistencia a actuaciones'],['solicitudes','Solicitudes de nueva incorporación',vSolicitudes],['estatutos','Estatutos firmados',vEstatutos],['rrss','RRSS (redes sociales)',vRRSS]],
  tesoreria:[['movimientos','Ingresos y gastos',vMovimientos],['prevision','Previsión de gastos',vPrevision]],
  uniformidad:[['chaquetas','Chaquetas',vChaquetas],['mantolines','Galas / mantolines',vMantolines],['docs-chaqueta','Documentos de asignación'],['prevision-unif','Previsión de encargo',vPrevUnif]],
  instrumentacion:[['inventario','Instrumentos de la banda',vInstrumentos],['docs-instr','Documentos de asignación'],['prevision-instr','Previsión de compra',vPrevInstr]],
  comunicacion:[['estudios','Estudios de actuaciones'],['equipos','Inventario audiovisual'],['equipo-com','Equipo de comunicación']],
- protocolo:[['carteleria','Cartelería'],['merchan','Merchandising',vMerchan],['regalos','Regalos protocolarios'],['logistica','Autobuses y alojamiento',vLogistica]]
+ protocolo:[['logistica','Autobuses y alojamiento',vLogistica],['merchan','Merchandising',vMerchan],['regalos','Regalos protocolarios']]
 };
 /* Campos de cada registro: [clave, etiqueta, tipo, obligatorio, se ve en la lista] */
 const SINO='sel:';
@@ -662,7 +665,8 @@ const RCAMPOS={
  contratos:{c:[['fecha','Fecha de firma','date',1,1],['entidad','Hermandad o entidad','text',1,1],['evento','Actuación','text',0,1],['importe','Importe (€)','money',0,1],['obs','Observaciones','area',0,0]],f:'Contrato firmado',t:'importe'},
  'asis-actuaciones':{c:[['evento','Actuación','evento:actuacion',1,1],['obs','Notas','area',0,1]],f:'Documento de asistencia'},
  estatutos:{c:[['miembro','Integrante','miembro',1,1],['fecha','Fecha de firma','date',1,1],['obs','Notas','area',0,1]],f:'Estatutos firmados'},
- solicitudes:{c:[['estado','Estado','sel:Pendiente|Contactado|Aceptada|Rechazada',1,1],['obs','Notas','area',0,1]]},
+ solicitudes:{c:[['obs','Notas de secretaría','area',0,1]]},
+ rrss:{c:[['fecha','Fecha','date',1,1],['hora','Hora','time',0,1],['titulo','Título o idea','text',1,1],['redes','Redes','multi:Instagram|Facebook|TikTok|YouTube|Spotify',1,1],['tipo','Formato','sel:Publicación|Carrusel|Reel / vídeo corto|Historia|Vídeo|Directo|Episodio / audio',0,1],['texto','Texto de la publicación','area',0,0],['enlace','Enlace (opcional)','text',0,0],['responsable','Quién la publica','miembro',0,1],['estado','Estado','sel:Idea|Preparada|Programada en la red|Publicada',1,1],['aviso','Avisar por correo a quien la publica en la fecha y hora indicadas (con el texto y el archivo)','chk',0,0]],f:'Imagen o vídeo (hasta 20 MB)'},
  'saldo-inicial':{c:[['importe','Saldo inicial (€)','money',1,1],['fecha','A fecha de','date',1,1],['obs','Notas','area',0,1]]},
  movimientos:{c:[['tipo','Tipo','sel:Ingreso|Gasto',1,1],['fecha','Fecha','date',1,1],['concepto','Descripción','text',1,1],['importe','Importe (€)','money',1,1],['obs','Notas','area',0,0]],f:'Factura o justificante'},
  prevision:{c:[['periodo','Periodo','sel:Año en curso|Cuaresma|Semana Santa',1,1],['concepto','Gasto previsto','text',1,1],['importe','Importe estimado (€)','money',1,1],['fecha','Fecha prevista','date',0,1],['obs','Notas','area',0,0]]},
@@ -689,7 +693,7 @@ const evNom=id=>{const e=S.ev[id];return e?`${e.titulo||TIPO[e.tipo]||'Evento'} 
 function valCampo(c,r){const v=r.d[c[0]]??'',t=c[2];if(v==='')return '<span class="mut">—</span>';
  if(t==='money')return eur(v);if(t==='date')return esc(fCorta(v));if(t==='miembro')return esc(S.mi[v]?nombre(v):(r.d[c[0]+'Txt']||v));
  if(t.startsWith('evento'))return esc(evNom(v)||r.d[c[0]+'Txt']||v);if(t==='tel')return `<a href="tel:${esc(v.replace(/\s/g,''))}">${esc(v)}</a>`;if(t==='email')return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
- if(t==='area')return esc(v.length>90?v.slice(0,90)+'…':v);if(t==='instr')return esc(fam(v));return esc(v)}
+ if(t==='area')return esc(v.length>90?v.slice(0,90)+'…':v);if(t==='instr')return esc(fam(v));if(t==='chk')return v==='1'?'Sí':'No';if(t.startsWith('multi:'))return String(v).split(/\s*,\s*/).filter(Boolean).map(x=>`<span class="pill pro" style="font-size:12px">${esc(x)}</span>`).join(' ');return esc(v)}
 function ordenar(sec,rs){const fe=RCAMPOS[sec].c.some(c=>c[0]==='fecha'),k=RCAMPOS[sec].c[0][0];return rs.sort((a,b)=>fe?String(b.d.fecha||'').localeCompare(String(a.d.fecha||''))||String(b.creado).localeCompare(String(a.creado)):String(a.d[k]||'').localeCompare(String(b.d[k]||''),'es'))}
 /* Lista genérica de registros de un apartado */
 function genLista(area,sec,o={}){
@@ -702,13 +706,15 @@ function genLista(area,sec,o={}){
  return h+'</div>';
 }
 function campoInput(c,v){const [k,l,t,req]=c,id='rf-'+k,rq=req?' required':'',lab=`<label for="${id}">${esc(l)}${req?' *':''}</label>`;
- if(t==='area')return `<div class="w">${lab}<textarea id="${id}" name="${k}" rows="3"${rq}>${esc(v)}</textarea></div>`;
+ if(t==='area')return `<div class="w">${lab}<textarea id="${id}" name="${k}" rows="${k==='texto'?6:3}"${rq}>${esc(v)}</textarea></div>`;
+ if(t.startsWith('multi:')){const sel=String(v||'').split(/\s*,\s*/);return `<div class="w"><fieldset${req?' data-req="1"':''} data-lab="${esc(l)}"><legend>${esc(l)}${req?' *':''}</legend><div class="frow" style="gap:6px 16px;margin:0">${t.slice(6).split('|').map(o=>`<label style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0"><input type="checkbox" name="${k}" value="${esc(o)}"${sel.includes(o)?' checked':''}> ${esc(o)}</label>`).join('')}</div></fieldset></div>`}
+ if(t==='chk')return `<div class="w"><label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" name="${k}" value="1"${v==='1'?' checked':''} style="margin-top:4px"> ${esc(l)}</label></div>`;
  if(t.startsWith('sel:'))return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${t.slice(4).split('|').map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
  if(t==='miembro')return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${mis().slice().sort((a,b)=>nombre(a.id).localeCompare(nombre(b.id),'es')).map(m=>`<option value="${esc(m.id)}"${m.id===v?' selected':''}>${esc(nombre(m.id))}${m.voz?' · '+esc(m.voz):''}</option>`).join('')}</select></div>`;
  if(t==='instr')return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${INSTR.map(o=>`<option${o===fam(v)?' selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
  if(t==='voz')return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${VIENTO.concat(PERC).map(o=>`<option${o===v?' selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
  if(t.startsWith('evento')){const tp=t.slice(7);const es=evs().filter(e=>!tp||e.tipo===tp).sort((a,b)=>b.fecha.localeCompare(a.fecha));return `<div class="w">${lab}<select id="${id}" name="${k}"${rq}><option value="">Elige…</option>${es.map(e=>`<option value="${esc(e.id)}"${e.id===v?' selected':''}>${esc(evNom(e.id))}</option>`).join('')}</select></div>`}
- const ty={date:'date',money:'number',num:'number',tel:'tel',email:'email'}[t]||'text';
+ const ty={date:'date',time:'time',money:'number',num:'number',tel:'tel',email:'email'}[t]||'text';
  return `<div class="w">${lab}<input type="${ty}" id="${id}" name="${k}" value="${esc(v)}"${t==='money'?' step="0.01" min="0" inputmode="decimal"':t==='num'?' step="1" min="0" inputmode="numeric"':''}${rq}></div>`;
 }
 function regForm(area,sec,id,preset){
@@ -787,14 +793,73 @@ function vEstatutos(){
  h+=`<table class="stack"><thead><tr><th>Integrante</th><th>Voz</th><th>Estado</th><th>Documento</th>${ed?'<th></th>':''}</tr></thead><tbody>${ms.sort((a,b)=>(!!por[a.id])-(!!por[b.id])).map(m=>{const r=por[m.id];return `<tr data-s="${esc(nombre(m.id).toLowerCase())}"><td><b>${esc(nombre(m.id))}</b></td><td>${esc(m.voz||'—')}</td><td>${r?`<span class="pill ces">Firmado ${esc(fCorta(r.d.fecha||''))}</span>`:'<span class="pill pro">Pendiente</span>'}</td><td>${r?.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(r.id)}">Ver</button>`:'<span class="mut">—</span>'}</td>${ed?`<td>${r?`<button class="btn sm" data-act="redit" data-id="${esc(r.id)}">Editar</button>`:`<button class="btn sm" data-act="rnuevo" data-a="secretaria" data-s="estatutos" data-p="${esc(JSON.stringify({miembro:m.id,fecha:new Date().toISOString().slice(0,10)}))}">Registrar firma</button>`}</td>`:''}</tr>`}).join('')}</tbody></table></div>`;
  return h;
 }
+/* Solicitudes de nueva incorporación: llegan del formulario de Google. Estados: Pendiente (en estudio), Aceptada (se da de alta el perfil) o Rechazada (histórico). */
+const solEstado=r=>{const e=r?.d.estado;return e==='Aceptada'||e==='Rechazada'?e:'Pendiente'};
+function solFilas(){const so=S.sol||{},est={};for(const r of regs('secretaria','solicitudes'))if(r.d.ref)est[r.d.ref]=r;
+ return (so.filas||[]).map(f=>{const ref=f[0]+'|'+(f[1]||'');return {f,ref,r:est[ref],x:solDatos(so.cabecera||[],f)}}).reverse()}
+// Saca del formulario los datos del perfil (se pueden corregir antes de dar de alta)
+function solDatos(cab,f){const o={};const em=v=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v);
+ cab.forEach((c,i)=>{if(!i)return;const n=norm(c),v=String(f[i]||'').trim();if(!v)return;
+  if(/tutor|padre|madre|responsable legal|representante/.test(n)){if(em(v))o.tutor=o.tutor||v.toLowerCase();else if(/tel|movil/.test(n))o.tutorTelefono=o.tutorTelefono||v;else if(/nombre/.test(n))o.tutorNombre=o.tutorNombre||v;return}
+  if(em(v)){const e=v.toLowerCase();if(/google|gmail|acceso/.test(n)||!o.email){if(o.email&&o.email!==e)o.emailContacto=o.emailContacto||o.email;o.email=e}else if(e!==o.email)o.emailContacto=o.emailContacto||e;return}
+  if(/apellido/.test(n)&&!/nombre/.test(n)){o.apellidos=o.apellidos||v;return}
+  if(/nombre/.test(n)){if(/apellido|completo/.test(n)){const p=v.split(/\s+/);o.nombre=o.nombre||p[0];o.apellidos=o.apellidos||p.slice(1).join(' ')}else o.nombre=o.nombre||v;return}
+  if(/nacimiento|fecha de nac|cumpleanos/.test(n)){const m=/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/.exec(v),m2=/^(\d{4})-(\d{2})-(\d{2})/.exec(v);o.nacimiento=m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:m2?m2[0]:'';return}
+  if(/telefono|movil|whatsapp|tlf/.test(n)){o.telefono=o.telefono||v;return}
+  if(/instrumento|voz/.test(n)){const k=norm(v);let best='',bl=0;for(const x of VOCES_ORD){const q=norm(x);if(q&&(k===q||(' '+k+' ').includes(' '+q+' '))&&q.length>bl){best=x;bl=q.length}}if(best)o.voz=best;o.vozTxt=v;return}});
+ return o}
 function vSolicitudes(){
  const so=S.sol||{},ed=puede('secretaria');
- if(!so.hoja)return `<div class="pan"><h3>Solicitudes de incorporación</h3><p>Todavía no hay ningún formulario conectado. Para que lleguen aquí las solicitudes:</p><ol><li>Abre el formulario de Google con la cuenta de la agrupación.</li><li>En la pestaña <b>Respuestas</b>, pulsa <b>Vincular con Hojas de cálculo</b>.</li><li>Elige <b>Seleccionar una hoja de cálculo existente</b> y escoge «Gestión AM Cautivo».</li></ol><p class="mut" style="font-size:14px">Se creará una pestaña «Respuestas de formulario 1» y desde ese momento cada solicitud aparecerá aquí.</p>${so.error?`<p class="mut">${esc(so.error)}</p>`:''}</div>`;
- const cab=so.cabecera||[],est={};for(const r of regs('secretaria','solicitudes'))est[r.d.ref]=r;
- const filas=(so.filas||[]).map(f=>({f,ref:f[0]+'|'+(f[1]||''),r:est[f[0]+'|'+(f[1]||'')]})).reverse();
- const cnt=k=>filas.filter(x=>(x.r?.d.estado||'Pendiente')===k).length;
- let h=`<div class="pan"><h3>Solicitudes de incorporación <span class="mut" style="font-weight:400">(${filas.length})</span></h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Llegan del formulario de Google (pestaña «${esc(so.hoja)}» de la hoja).</p><div class="frow" style="gap:8px;margin-bottom:14px">${['Pendiente','Contactado','Aceptada','Rechazada'].map(k=>`<span class="pill${k==='Pendiente'?'':' pro'}">${k}: <b>${cnt(k)}</b></span>`).join('')}</div>`;
- h+=filas.length?filas.map(({f,ref,r})=>{const e=r?.d.estado||'Pendiente';return `<details class="sol"${e==='Pendiente'?' open':''}><summary><b>${esc(f[2]||f[1]||'Solicitud')}</b> <span class="mut">· ${esc(f[0])}</span> <span class="pill${e==='Pendiente'?'':' ces'}" style="margin-left:6px">${esc(e)}</span></summary><dl class="kv">${cab.map((c,i)=>f[i]?`<dt>${esc(c)}</dt><dd>${esc(f[i])}</dd>`:'').join('')}${r?.d.obs?`<dt>Notas de secretaría</dt><dd>${esc(r.d.obs)}</dd>`:''}</dl>${ed?`<div class="acts">${r?`<button class="btn sm" data-act="redit" data-id="${esc(r.id)}">Cambiar estado</button>`:`<button class="btn sm" data-act="rnuevo" data-a="secretaria" data-s="solicitudes" data-p="${esc(JSON.stringify({ref,estado:'Contactado'}))}">Cambiar estado</button>`}</div>`:''}</details>`}).join(''):'<p class="mut">Todavía no ha llegado ninguna solicitud.</p>';
+ if(!so.hoja)return `<div class="pan"><h3>Solicitudes de nueva incorporación</h3><p>Todavía no hay ningún formulario conectado. Para que lleguen aquí las solicitudes:</p><ol><li>Abre el formulario de Google con la cuenta de la agrupación.</li><li>En la pestaña <b>Respuestas</b>, pulsa <b>Vincular con Hojas de cálculo</b>.</li><li>Elige <b>Seleccionar una hoja de cálculo existente</b> y escoge «Gestión AM Cautivo».</li></ol><p class="mut" style="font-size:14px">Se creará una pestaña «Respuestas de formulario 1» y desde ese momento cada solicitud aparecerá aquí.</p>${so.error?`<p class="mut">${esc(so.error)}</p>`:''}</div>`;
+ const cab=so.cabecera||[],todas=solFilas(),de=k=>todas.filter(x=>solEstado(x.r)===k);
+ const TABS=[['Pendiente','Pendientes · en estudio'],['Aceptada','Aceptadas'],['Rechazada','Histórico de rechazadas']];
+ const tab=TABS.some(t=>t[0]===S.solTab)?S.solTab:'Pendiente',lista=de(tab);
+ let h=`<div class="pan"><h3>Solicitudes de nueva incorporación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Llegan del formulario de Google. Estúdialas aquí: mientras están <b>pendientes</b> siguen en estudio; si la <b>rechazas</b>, pasa al histórico; si la <b>aceptas</b>, se da de alta el perfil del nuevo componente.</p>`;
+ h+=`<div class="frow" style="gap:8px;margin-bottom:14px">${TABS.map(([k,l])=>`<button class="btn sm" data-act="sol-tab" data-k="${k}" aria-pressed="${k===tab}">${esc(l)} (${de(k).length})</button>`).join('')}</div>`;
+ if(!lista.length)return h+`<p class="mut">${{Pendiente:'No hay solicitudes pendientes.',Aceptada:'Todavía no se ha aceptado ninguna solicitud.',Rechazada:'No hay solicitudes rechazadas.'}[tab]}</p></div>`;
+ h+=lista.map(({f,ref,r,x})=>{const e=solEstado(r),nom=[x.nombre,x.apellidos].filter(Boolean).join(' ')||f[2]||f[1]||'Solicitud',d=r?.d||{};
+  const est=e==='Aceptada'?`<span class="pill ces">Aceptada${d.fecha?' · '+esc(fCorta(d.fecha)):''}</span>`:e==='Rechazada'?`<span class="pill" style="color:var(--ko)">Rechazada${d.fecha?' · '+esc(fCorta(d.fecha)):''}</span>`:'<span class="pill" style="color:var(--wa)">Pendiente · en estudio</span>';
+  let acts='';
+  if(ed&&e==='Pendiente')acts=`<button class="btn sm ok" data-act="sol-aceptar" data-ref="${esc(ref)}">Aceptar…</button><button class="btn sm ko" data-act="sol-rechazar" data-ref="${esc(ref)}">Rechazar…</button><button class="btn sm" data-act="sol-notas" data-ref="${esc(ref)}">${d.obs?'Editar notas':'Añadir notas'}</button>`;
+  else if(ed&&e==='Rechazada')acts=`<button class="btn sm" data-act="sol-pendiente" data-ref="${esc(ref)}">Volver a estudiar</button><button class="btn sm" data-act="sol-notas" data-ref="${esc(ref)}">${d.obs?'Editar notas':'Añadir notas'}</button>`;
+  if(e==='Aceptada'&&d.componente&&S.mi[d.componente])acts+=`<button class="btn sm" data-act="ver-comp" data-id="${esc(d.componente)}">Ver su ficha</button>`;
+  return `<details class="sol"${e==='Pendiente'?' open':''}><summary><b>${esc(nom)}</b> <span class="mut">· ${esc(f[0])}</span> ${est}</summary><dl class="kv">${cab.map((c,i)=>f[i]?`<dt>${esc(c)}</dt><dd>${esc(f[i])}</dd>`:'').join('')}${d.motivo?`<dt>Motivo del rechazo</dt><dd style="white-space:pre-line">${esc(d.motivo)}</dd>`:''}${d.obs?`<dt>Notas de secretaría</dt><dd style="white-space:pre-line">${esc(d.obs)}</dd>`:''}${e==='Aceptada'&&d.componente?`<dt>Dado de alta como</dt><dd>${esc(S.mi[d.componente]?nombre(d.componente):d.nombreTxt||d.componente)}${/^sin-correo-/.test(d.componente)?' (sin correo)':' · '+esc(d.componente)}</dd>`:''}${d.por?`<dt>Decidido por</dt><dd>${esc(S.mi[d.por]?nombre(d.por):d.por)}</dd>`:''}</dl>${acts?`<div class="acts">${acts}</div>`:''}</details>`}).join('');
+ return h+'</div>';
+}
+const solReg=ref=>regs('secretaria','solicitudes').find(r=>r.d.ref===ref);
+const solFila=ref=>solFilas().find(x=>x.ref===ref);
+async function solGuardar(ref,cambios,ok){const r=solReg(ref),datos={...(r?.d||{}),ref,...cambios};
+ try{const n=await enviar('guardarRegistro',{area:'secretaria',sec:'solicitudes',id:r?.id||'',datos});S.reg[n.id]=n;close();toast(ok);render(true)}catch{}}
+function solAceptarForm(ref){const s0=solFila(ref);if(!s0)return;const x=s0.x,nom=[x.nombre,x.apellidos].filter(Boolean).join(' ')||'el nuevo componente';
+ const vozOpts=`<option value="">Sin indicar (la elige después)</option>${[['Fuera de instrumentación',FUERA],['Viento',VIENTO],['Percusión',PERC]].map(([g,a])=>`<optgroup label="${g}">${a.map(v=>opt(v,x.voz||'')).join('')}</optgroup>`).join('')}`;
+ modal(`<h2>Aceptar a ${esc(nom)}</h2><p class="mut">Revisa los datos del formulario. Al confirmar, la solicitud queda como <b>aceptada</b> y se da de alta su perfil; el resto de la ficha lo completará al entrar en la app.</p><form class="f" id="solf" data-ref="${esc(ref)}">
+ <div><label for="sa-n">Nombre *</label><input type="text" id="sa-n" required value="${esc(x.nombre||'')}"></div><div><label for="sa-a">Apellidos</label><input type="text" id="sa-a" value="${esc(x.apellidos||'')}"></div>
+ <div class="w"><label for="sa-e">Correo para entrar en la app</label><input type="email" id="sa-e" value="${esc(x.email||'')}" placeholder="nombre@gmail.com"><p class="mut" style="font-size:13px;margin:4px 0 0">Si lo dejas vacío, se da de alta sin correo y lo gestiona la junta (por ejemplo, un menor).</p></div>
+ <div><label for="sa-v">Voz${x.vozTxt&&!x.voz?` <span class="mut" style="font-weight:400">(en el formulario: ${esc(x.vozTxt)})</span>`:''}</label><select id="sa-v">${vozOpts}</select></div><div><label for="sa-f">Fecha de nacimiento</label><input type="date" id="sa-f" value="${esc(x.nacimiento||'')}"></div>
+ <div><label for="sa-t">Teléfono</label><input type="tel" id="sa-t" value="${esc(x.telefono||'')}"></div><div><label for="sa-c">Correo de contacto</label><input type="email" id="sa-c" value="${esc(x.emailContacto||'')}"></div>
+ <div class="w"><fieldset><legend>Tutor/a (si es menor)</legend><div class="f" style="margin:0"><div><label for="sa-tn">Nombre</label><input type="text" id="sa-tn" value="${esc(x.tutorNombre||'')}"></div><div><label for="sa-te">Correo</label><input type="email" id="sa-te" value="${esc(x.tutor||'')}"></div><div><label for="sa-tt">Teléfono</label><input type="tel" id="sa-tt" value="${esc(x.tutorTelefono||'')}"></div></div></fieldset></div>
+ <div class="w"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="sa-inv"${x.email?' checked':''}> Enviarle ya la invitación para entrar en la app</label></div>
+ <div class="w acts"><button class="btn ok">Confirmar aceptación y dar de alta</button><button type="button" class="btn" data-act="close">Cancelar</button></div></form>`)}
+/* ---- RRSS ---- */
+const RED_URL={Instagram:'https://business.facebook.com/latest/content_calendar',Facebook:'https://business.facebook.com/latest/content_calendar',TikTok:'https://www.tiktok.com/tiktokstudio/upload',YouTube:'https://studio.youtube.com',Spotify:'https://creators.spotify.com'};
+const RED_HERR={Instagram:'Meta Business Suite',Facebook:'Meta Business Suite',TikTok:'TikTok Studio',YouTube:'YouTube Studio',Spotify:'Spotify for Creators'};
+function vRRSS(){
+ const ed=puede('secretaria'),rs=regs('secretaria','rrss'),cuando=r=>(r.d.fecha||'')+' '+(r.d.hora||'99:99');
+ const hoy=dkey(new Date()),prox=rs.filter(r=>r.d.estado!=='Publicada').sort((a,b)=>cuando(a).localeCompare(cuando(b))),hechas=rs.filter(r=>r.d.estado==='Publicada').sort((a,b)=>cuando(b).localeCompare(cuando(a)));
+ const tab=S.rrssTab==='hechas'?'hechas':'prox',lista=tab==='hechas'?hechas:prox;
+ let h=`<div class="pan"><div class="head" style="margin-bottom:8px"><h3>Publicaciones en redes sociales</h3><div class="sp"></div>${ed?'<button class="btn pri sm" data-act="rnuevo" data-a="secretaria" data-s="rrss" data-p=\'{"estado":"Idea","aviso":"1"}\'>Nueva publicación</button>':''}</div>
+ <p class="mut" style="font-size:14px;margin:0 0 12px">Planifica aquí lo que se va a publicar en Instagram, Facebook, TikTok, YouTube o Spotify. La app no publica sola en las redes: a la fecha y hora indicadas manda un correo a quien la publica con el texto y el archivo listos. Si prefieres que salga sola, prográmala en la propia red (Meta Business Suite para Instagram y Facebook, TikTok Studio, YouTube Studio o Spotify for Creators) y márcala aquí como «Programada en la red».</p>`;
+ h+=`<div class="tiles" style="margin-bottom:12px"><div class="tile"><b>${prox.filter(r=>(r.d.fecha||'')>=hoy).length}</b><span>Próximas</span></div><div class="tile"><b style="color:var(--wa)">${prox.filter(r=>(r.d.fecha||'')<hoy).length}</b><span>Atrasadas sin publicar</span></div><div class="tile"><b>${prox.filter(r=>r.d.estado==='Programada en la red').length}</b><span>Programadas en la red</span></div><div class="tile"><b>${hechas.length}</b><span>Publicadas</span></div></div>`;
+ h+=`<div class="frow" style="gap:8px;margin-bottom:12px"><button class="btn sm" data-act="rrss-tab" data-k="prox" aria-pressed="${tab==='prox'}">Por publicar (${prox.length})</button><button class="btn sm" data-act="rrss-tab" data-k="hechas" aria-pressed="${tab==='hechas'}">Publicadas (${hechas.length})</button></div>`;
+ if(!lista.length)return h+`<p class="mut">${tab==='hechas'?'Todavía no hay publicaciones marcadas como publicadas.':'No hay publicaciones planificadas.'+(ed?' Pulsa «Nueva publicación» para empezar.':'')}</p></div>`;
+ let dia='';
+ for(const r of lista){const d=r.d,redes=String(d.redes||'').split(/\s*,\s*/).filter(Boolean),tarde=d.estado!=='Publicada'&&(d.fecha||'')<hoy;
+  if(d.fecha!==dia){dia=d.fecha;h+=`<h4 style="margin:16px 0 6px">${d.fecha?esc(cap(fLarga(d.fecha))):'Sin fecha'}${d.fecha===hoy?' · hoy':''}</h4>`}
+  const herr=[...new Set(redes.map(x=>RED_HERR[x]).filter(Boolean))];
+  h+=`<div class="rrss"><div class="rrss-h"><b>${esc(d.hora||'—')}</b><span>${esc(d.titulo||'Publicación')}</span><span class="pill${d.estado==='Publicada'?' ces':d.estado==='Programada en la red'?'':' pro'}"${tarde?' style="color:var(--wa)"':''}>${esc(d.estado||'Idea')}${tarde?' · atrasada':''}</span></div>
+  <div class="frow" style="gap:6px;margin:6px 0">${redes.map(x=>`<span class="pill pro" style="font-size:12px">${esc(x)}</span>`).join('')}${d.tipo?`<span class="mut" style="font-size:13px">· ${esc(d.tipo)}</span>`:''}${d.responsable?`<span class="mut" style="font-size:13px">· publica ${esc(S.mi[d.responsable]?nombre(d.responsable):d.responsableTxt||d.responsable)}</span>`:''}${d.aviso==='1'&&d.estado!=='Publicada'?`<span class="mut" style="font-size:13px">· ${d.avisado?'aviso enviado':'aviso por correo'}</span>`:''}</div>
+  ${d.texto?`<p style="white-space:pre-line;margin:6px 0;font-size:14px">${esc(d.texto)}</p>`:''}${d.enlace?`<p style="margin:4px 0;font-size:14px"><a href="${esc(/^https?:\/\//.test(d.enlace)?d.enlace:'https://'+d.enlace)}" target="_blank" rel="noopener">${esc(d.enlace)}</a></p>`:''}
+  <div class="acts" style="margin-top:8px">${r.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(r.id)}">Ver archivo</button>`:''}${d.texto?`<button class="btn sm" data-act="rrss-copiar" data-id="${esc(r.id)}">Copiar texto</button>`:''}${d.estado!=='Publicada'?herr.map(x=>`<a class="btn sm" href="${RED_URL[redes.find(y=>RED_HERR[y]===x)]}" target="_blank" rel="noopener">Abrir ${esc(x)}</a>`).join(''):''}${ed&&d.estado!=='Publicada'?`<button class="btn sm ok" data-act="rrss-hecha" data-id="${esc(r.id)}">Marcar como publicada</button>`:''}${ed?`<button class="btn sm" data-act="redit" data-id="${esc(r.id)}">Editar</button>`:''}</div></div>`}
  return h+'</div>';
 }
 /* ---- Tesorería ---- */
@@ -1294,6 +1359,14 @@ document.addEventListener('click',async ev=>{
  if(a==='pcarp'){S.partNum=b.dataset.n==='__'?null:b.dataset.n;render(true);scrollTo(0,0);return}
  if(a==='pnum-mover'){const p=S.part[id];if(!p)return;const n=b.dataset.n;p.numeros=n;render(true);enviar('marcarNumeros',{id,numeros:n},'Movida a «'+numNom(n)+'»').catch(()=>{});return}
  if(a==='del-part'){const p=S.part[id];if(!p||!await ask('¿Eliminar esta partitura?'))return;delete S.part[id];render(true);enviar('borrarPartitura',{id},'Partitura eliminada').catch(()=>{});return}
+ if(a==='sol-tab'){S.solTab=b.dataset.k;render(true);return}
+ if(a==='sol-aceptar'){solAceptarForm(b.dataset.ref);return}
+ if(a==='sol-rechazar'){const ref=b.dataset.ref,x=solFila(ref)?.x||{};modal(`<h2>Rechazar la solicitud${x.nombre?' de '+esc([x.nombre,x.apellidos].filter(Boolean).join(' ')):''}</h2><p class="mut">Pasará al histórico de solicitudes rechazadas. Si cambiáis de opinión, se puede volver a estudiar desde allí.</p><form class="f" id="solrf" data-ref="${esc(ref)}"><div class="w"><label for="sr-m">Motivo (opcional, queda en el histórico)</label><textarea id="sr-m" rows="3"></textarea></div><div class="w acts"><button class="btn ko">Rechazar solicitud</button><button type="button" class="btn" data-act="close">Cancelar</button></div></form>`);return}
+ if(a==='sol-pendiente'){solGuardar(b.dataset.ref,{estado:'Pendiente',motivo:'',fecha:'',por:''},'La solicitud vuelve a estar en estudio');return}
+ if(a==='sol-notas'){const ref=b.dataset.ref,r=solReg(ref);modal(`<h2>Notas de secretaría</h2><form class="f" id="solnf" data-ref="${esc(ref)}"><div class="w"><label for="sn-o">Notas</label><textarea id="sn-o" rows="5">${esc(r?.d.obs||'')}</textarea></div><div class="w acts"><button class="btn pri">Guardar</button></div></form>`);return}
+ if(a==='rrss-tab'){S.rrssTab=b.dataset.k;render(true);return}
+ if(a==='rrss-copiar'){const r=S.reg[id];try{await navigator.clipboard.writeText(r?.d.texto||'');toast('Texto copiado')}catch{toast('No se pudo copiar; selecciónalo a mano')}return}
+ if(a==='rrss-hecha'){const r=S.reg[id];if(!r)return;const datos={...r.d,estado:'Publicada',publicada:dkey(new Date())};r.d=datos;render(true);enviar('guardarRegistro',{area:r.area,sec:r.sec,id:r.id,datos},'Marcada como publicada').then(n=>{S.reg[n.id]=n}).catch(()=>{});return}
  if(a==='rnuevo'){regForm(b.dataset.a,b.dataset.s,'',b.dataset.p?JSON.parse(b.dataset.p):null);return}
  if(a==='redit'){const r=S.reg[b.dataset.id];if(r)regForm(r.area,r.sec,r.id);return}
  if(a==='saldo-abrir'){if(!await ask('¿Permitir que el tesorero cambie el saldo inicial una vez?','Permitir'))return;enviar('abrirSaldo',{},'Permiso dado').then(r=>{S.reg[r.id]=r;render(true)}).catch(()=>{});return}
@@ -1371,8 +1444,19 @@ document.addEventListener('submit',async e=>{
   if(!S.gestor){if(falta.length){toast('Falta: '+falta.join(', '));return}if(!await ask('Al guardar, la ficha quedará cerrada y solo la junta podrá cambiarla. ¿Están todos los datos bien?','Guardar y cerrar'))return}
   else if(!o.nombre){toast('El nombre es obligatorio');return}
   S.mi[uid]={...(S.mi[uid]||{}),...o,email:uid,...(S.gestor?{}:{fichaCompleta:'ahora'})};S.dirty=false;if(f.id==='fg')close();render(true);enviar('guardarFicha',{email:uid,ficha:o},S.gestor&&falta.length?'Ficha guardada (incompleta: '+falta.length+' datos sin rellenar)':'Ficha guardada').then(cargar).catch(()=>{});return}
+ if(f.id==='solrf'){solGuardar(f.dataset.ref,{estado:'Rechazada',motivo:$('#sr-m').value.trim(),fecha:dkey(new Date()),por:S.uid},'Solicitud rechazada y guardada en el histórico');return}
+ if(f.id==='solnf'){solGuardar(f.dataset.ref,{obs:$('#sn-o').value.trim()},'Notas guardadas');return}
+ if(f.id==='solf'){const ref=f.dataset.ref,g=k=>$(k).value.trim();const comp={nombre:g('#sa-n'),apellidos:g('#sa-a'),email:g('#sa-e').toLowerCase(),voz:$('#sa-v').value,nacimiento:g('#sa-f'),telefono:g('#sa-t'),emailContacto:g('#sa-c'),tutorNombre:g('#sa-tn'),tutor:g('#sa-te').toLowerCase(),tutorTelefono:g('#sa-tt')};
+  if(!comp.nombre){toast('Indica el nombre');return}
+  if(comp.email&&Object.keys(S.mi).includes(comp.email)){toast('Ese correo ya está dado de alta');return}
+  const btn=f.querySelector('.btn.ok');btn.disabled=true;btn.textContent='Dando de alta…';
+  try{const r=await enviar('aceptarSolicitud',{ref,comp,invitar:!!$('#sa-inv')?.checked&&!!comp.email});if(r.registro)S.reg[r.registro.id]=r.registro;close();toast(`Solicitud aceptada: ${comp.nombre} ya tiene su perfil en la app${r.invitado?' y se le ha enviado la invitación':''}`);S.solTab='Aceptada';cargar()}
+  catch{btn.disabled=false;btn.textContent='Confirmar aceptación y dar de alta'}
+  return}
  if(f.id==='regf'){const area=f.dataset.a,sec=f.dataset.s,id=f.dataset.id,datos={};
-  for(const el of f.querySelectorAll('[name]'))datos[el.name]=el.value.trim();
+  for(const el of f.querySelectorAll('[name]')){if(el.type==='checkbox'){if(!(el.name in datos))datos[el.name]='';if(el.checked)datos[el.name]=datos[el.name]?datos[el.name]+', '+el.value:el.value}else datos[el.name]=el.value.trim()}
+  if(sec==='rrss'&&id){const pv=S.reg[id]?.d||{};if(pv.avisado&&pv.fecha===datos.fecha&&pv.hora===datos.hora)datos.avisado=pv.avisado;if(pv.publicada&&datos.estado==='Publicada')datos.publicada=pv.publicada}
+  const falta=[...f.querySelectorAll('fieldset[data-req]')].find(fs=>!fs.querySelector('input:checked'));if(falta){toast('Elige al menos una opción en «'+falta.dataset.lab+'»');return}
   for(const c of RCAMPOS[sec].c){if(c[2]==='miembro'&&datos[c[0]])datos[c[0]+'Txt']=nombre(datos[c[0]]);if(c[2].startsWith('evento')&&datos[c[0]])datos[c[0]+'Txt']=evNom(datos[c[0]])}
   const fi=$('#rf-file')?.files[0];if(fi&&fi.size>20*1024*1024){toast('El documento pesa más de 20 MB');return}
   const btn=f.querySelector('.btn.pri');btn.disabled=true;btn.textContent=fi?'Subiendo…':'Guardando…';

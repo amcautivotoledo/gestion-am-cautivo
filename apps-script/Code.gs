@@ -165,7 +165,8 @@ const ACCIONES = {
   quitarGuion: { escribe: true, run: quitarGuion_ },
   invitaciones: { gestor: true, run: invitaciones_ },
   invitar: { escribe: true, gestor: true, run: invitar_ },
-  invitacionMuestra: { gestor: true, run: invitacionMuestra_ }
+  invitacionMuestra: { gestor: true, run: invitacionMuestra_ },
+  aceptarSolicitud: { escribe: true, run: aceptarSolicitud_ }
 };
 
 /* ------------------------------------------------------------------ */
@@ -661,6 +662,7 @@ function enviarListadosPendientes() {
   try { limpiezaDiaria_(); } catch (err) {}
   try { tareasNocturnas_(); } catch (err) { Logger.log('Tareas nocturnas: ' + err); }
   try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
+  try { avisosRRSS_(); } catch (err) { Logger.log('Avisos de RRSS: ' + err); }
   const ahora = new Date();
   const props = PropertiesService.getScriptProperties();
   filas_('Eventos').forEach(function (e) {
@@ -1331,6 +1333,85 @@ function solicitudes_() {
   if (!sh || sh.getLastRow() < 1) return { hoja: '', cabecera: [], filas: [] };
   const v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 501), sh.getLastColumn()).getDisplayValues();
   return { hoja: sh.getName(), cabecera: v[0], filas: v.slice(1).filter(function (f) { return f.some(function (x) { return String(x).trim(); }); }) };
+}
+
+/* Aceptar una solicitud de nueva incorporación: la marca como «Aceptada» y da de alta el perfil
+   del nuevo componente con los datos del formulario (revisados por secretaría). Lo pueden hacer
+   el titular de Secretaría y los gestores. */
+function aceptarSolicitud_(req, yo) {
+  if (!puedeArea_(yo, 'secretaria')) throw new Error('Solo el titular de Secretaría y los gestores pueden aceptar solicitudes');
+  const ref = txt_(req.ref);
+  if (!ref) throw new Error('Solicitud no válida');
+  const c = req.comp || {}, ok = function (m) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m); };
+  const nombre = txt_(c.nombre).slice(0, 80);
+  if (!nombre) throw new Error('Indica el nombre');
+  let email = String(c.email || '').trim().toLowerCase();
+  const comps = filas_('Componentes');
+  if (email) {
+    if (!ok(email)) throw new Error('El correo para entrar no es válido');
+    if (email === propietario_()) throw new Error('Ese correo es el de la cuenta de la agrupación');
+    if (comps.some(function (x) { return x.email === email; })) throw new Error('Ese correo ya está dado de alta');
+  } else email = 'sin-correo-' + Utilities.getUuid().slice(0, 8);
+  {
+    const regsSol = filas_('Registros').filter(function (r) { return r.area === 'secretaria' && r.seccion === 'solicitudes'; });
+    let prev = null, d = {};
+    regsSol.forEach(function (r) { try { const x = JSON.parse(r.datos || '{}'); if (x.ref === ref) { prev = r; d = x; } } catch (e) {} });
+    if (d.estado === 'Aceptada') throw new Error('Esta solicitud ya estaba aceptada');
+    const tutor = String(c.tutor || '').trim().toLowerCase(), contacto = String(c.emailContacto || '').trim().toLowerCase();
+    upsert_('Componentes', ['email'], {
+      email: email, nombre: nombre, apellidos: txt_(c.apellidos).slice(0, 120), voz: VOCES.indexOf(c.voz) >= 0 ? c.voz : '', cargo: 'Componente',
+      nacimiento: /^\d{4}-\d{2}-\d{2}$/.test(c.nacimiento || '') ? c.nacimiento : '', telefono: txt_(c.telefono).slice(0, 30),
+      emailContacto: ok(contacto) ? contacto : '', tutor: ok(tutor) ? tutor : '', tutorNombre: txt_(c.tutorNombre).slice(0, 120), tutorTelefono: txt_(c.tutorTelefono).slice(0, 30),
+      alta: ahora_(), actualizado: ahora_()
+    });
+    d.ref = ref; d.estado = 'Aceptada'; d.fecha = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'); d.por = yo.email; d.componente = email;
+    d.nombreTxt = (nombre + ' ' + txt_(c.apellidos)).trim(); d.motivo = '';
+    asegurarHoja_('Registros');
+    const fila = { id: prev ? prev.id : Utilities.getUuid().slice(0, 13), area: 'secretaria', seccion: 'solicitudes', datos: JSON.stringify(d), actualizado: ahora_(), autor: yo.email };
+    if (!prev) fila.creado = ahora_();
+    upsert_('Registros', ['id'], fila);
+    let invitado = false;
+    if (req.invitar && email.indexOf('sin-correo-') !== 0) { try { invitar_({ email: email }); invitado = true; } catch (e) { Logger.log('Invitación tras aceptar solicitud: ' + e); } }
+    return { componente: email, invitado: invitado, registro: registros_().filter(function (r) { return r.id === fila.id; })[0] };
+  }
+}
+
+/* RRSS: a la fecha y hora de cada publicación planificada (con «avisar» marcado y sin publicar),
+   manda un correo a quien la publica con el texto y el archivo. Lo llama el activador de 5 minutos. */
+function avisosRRSS_() {
+  const ahora = Date.now();
+  let comps = null;
+  filas_('Registros').forEach(function (r) {
+    if (r.area !== 'secretaria' || r.seccion !== 'rrss') return;
+    let d; try { d = JSON.parse(r.datos || '{}'); } catch (e) { return; }
+    if (d.aviso !== '1' || d.avisado || d.estado === 'Publicada' || !/^\d{4}-\d{2}-\d{2}$/.test(d.fecha || '')) return;
+    const t = Utilities.parseDate(d.fecha + ' ' + (/^\d{2}:\d{2}$/.test(d.hora || '') ? d.hora : '10:00'), 'Europe/Madrid', 'yyyy-MM-dd HH:mm').getTime();
+    if (ahora < t || ahora > t + 12 * 3600000) return;
+    comps = comps || filas_('Componentes');
+    const valido = function (m) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m || ''); };
+    let dest = [];
+    const resp = comps.filter(function (c) { return c.email === d.responsable; })[0];
+    if (resp) [resp.email, resp.emailContacto].forEach(function (m) { if (valido(m) && m.indexOf('sin-correo-') !== 0 && dest.indexOf(m) < 0) dest.push(m); });
+    if (!dest.length) comps.forEach(function (c) { if (c.cargo === 'Secretario/RRSS') [c.email, c.emailContacto].forEach(function (m) { if (valido(m) && dest.indexOf(m) < 0) dest.push(m); }); });
+    if (!dest.length) dest.push(propietario_());
+    const att = [];
+    if (r.fileId) { try { const b = DriveApp.getFileById(r.fileId).getBlob(); if (b.getBytes().length < 20 * 1024 * 1024) att.push(b); } catch (e) {} }
+    const redes = String(d.redes || '').split(/\s*,\s*/).filter(String);
+    MailApp.sendEmail({
+      to: dest.join(','),
+      subject: 'Publicación para ' + (redes.join(', ') || 'redes') + ' · ' + (d.titulo || 'sin título'),
+      htmlBody: '<p>Toca publicar ' + (d.hora ? 'a las <b>' + esc_(d.hora) + '</b> ' : 'hoy ') + 'en <b>' + esc_(redes.join(', ') || 'las redes') + '</b>' + (d.tipo ? ' (' + esc_(d.tipo) + ')' : '') + ':</p>' +
+        '<h3 style="margin:8px 0">' + esc_(d.titulo || '') + '</h3>' +
+        (d.texto ? '<p style="white-space:pre-line;border-left:3px solid #9CA3AF;padding-left:10px">' + esc_(d.texto) + '</p>' : '<p><i>Sin texto preparado.</i></p>') +
+        (d.enlace ? '<p>Enlace: ' + esc_(d.enlace) + '</p>' : '') +
+        (att.length ? '<p>Va adjunto el archivo para publicar.</p>' : r.fileId ? '<p>El archivo pesa demasiado para adjuntarlo: descárgalo desde la app (Junta → Secretaría y RRSS → RRSS).</p>' : '') +
+        '<p>Cuando esté publicada, márcala como «Publicada» en la app: ' + URL_APP + '#junta/secretaria/rrss</p>',
+      attachments: att,
+      name: 'AM Cautivo'
+    });
+    d.avisado = ahora_();
+    upsert_('Registros', ['id'], { id: r.id, datos: JSON.stringify(d), actualizado: ahora_() });
+  });
 }
 
 /* Un gestor permite que el tesorero vuelva a fijar el saldo inicial (una vez). */
