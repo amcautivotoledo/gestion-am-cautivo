@@ -1070,7 +1070,7 @@ function planLibro(voz,ver,o){
 function libroForm(){
  const ps=P().filter(u=>S.mi[u]?.voz&&!sinInst(S.mi[u].voz));
  const quien=S.ver?`<div class="w"><label for="lb-v">Voz</label><select id="lb-v">${ps.map(u=>`<option value="${esc(S.mi[u].voz)}" data-n="${esc(nombre(u))}">${esc(nombre(u))} · ${esc(S.mi[u].voz)}</option>`).join('')}${[...VIENTO,...PERC].map(v=>opt(v,'',v)).join('')}</select></div>`:ps.length>1?`<div class="w"><label for="lb-v">Para quién</label><select id="lb-v">${ps.map(u=>`<option value="${esc(S.mi[u].voz)}" data-n="${esc(nombre(u))}">${esc(nombre(u))} · ${esc(S.mi[u].voz)}</option>`).join('')}</select></div>`:`<input type="hidden" id="lb-v" value="${esc(S.mi[ps[0]]?.voz||'')}" data-n="${esc(ps[0]?nombre(ps[0]):'')}">`;
- modal(`<h2>Libro de partituras</h2><p class="mut">Se genera un PDF listo para imprimir con las partituras de tu voz: portada, Himno Nacional, marchas ordinarias, repertorio procesional, repertorio fúnebre, repertorio de Navidad y contraportada. Cada obra sale una sola vez, aunque esté en varios repertorios.</p><form class="f" id="librof">${quien}
+ modal(`<h2>Libro de partituras</h2><p class="mut">Se genera un PDF en A4 horizontal, listo para imprimir, con las partituras de tu voz: portada, Himno Nacional, marchas ordinarias, repertorio procesional, repertorio fúnebre, repertorio de Navidad y contraportada. Cada obra sale una sola vez, aunque esté en varios repertorios.</p><form class="f" id="librof">${quien}
  <div class="w"><fieldset><legend>¿Qué partituras usas?</legend><div class="radios"><label><input type="radio" name="lb-n" value="sin"${S.partNum==='con'?'':' checked'}> Sin número</label><label><input type="radio" name="lb-n" value="con"${S.partNum==='con'?' checked':''}> Con número</label></div></fieldset></div>
  <div class="w" style="display:grid;gap:6px"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lb-otra" checked> Si una obra no tiene esa versión, poner la otra</label><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lb-otras" checked> Añadir al final las obras que no están en ningún repertorio</label><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lb-dc"> Preparado para imprimir a doble cara (la contraportada queda detrás)</label></div>
  <div class="w" id="lb-res"></div><div class="w acts"><button class="btn pri" id="lb-go">Generar PDF</button></div></form>`);
@@ -1093,7 +1093,7 @@ async function generarLibro(f){
   it.pags=it.src.reduce((t,x)=>t+x.n,0)}
  // 2. Montaje: portada negra, las obras en orden y contraportada negra
  estado('Montando el libro…');
- const out=await PDFDocument.create(),A4=[595.28,841.89],negro=rgb(.051,.055,.063),blanco=rgb(.953,.957,.965),plata=rgb(.612,.639,.686);
+ const out=await PDFDocument.create(),A4=[841.89,595.28],negro=rgb(.051,.055,.063),blanco=rgb(.953,.957,.965),plata=rgb(.612,.639,.686);
  const fT=await out.embedFont(StandardFonts.TimesRomanBold),fR=await out.embedFont(StandardFonts.TimesRoman);
  const wa=t=>String(t||'').replace(/[‐-―]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x20-\x7E\xA0-\xFF]/g,'');
  let esc1=null;try{esc1=await out.embedPng(new Uint8Array(await (await fetch('escudo.png')).arrayBuffer()))}catch{}
@@ -1102,22 +1102,24 @@ async function generarLibro(f){
  const pc=out.addPage(A4);fondo(pc);
  const nom1=wa(S.cfg.nombre||'Agrupación Musical Cautivo'),nom2=wa(S.cfg.subtitulo||'Toledo');
  const partes=nom1.split(' '),l1=partes.slice(0,-1).join(' ')||nom1,l2=partes.length>1?partes[partes.length-1]:'';
- if(esc1){const h=250,w=esc1.width*h/esc1.height;pc.drawImage(esc1,{x:60,y:(A4[1]-h)/2,width:w,height:h})}
- const xT=60+(esc1?esc1.width*250/esc1.height:0)+36,yC=A4[1]/2;
- pc.drawText(l1,{x:xT,y:yC+30,size:Math.min(30,(A4[0]-xT-40)/Math.max(1,fT.widthOfTextAtSize(l1,1))),font:fT,color:blanco});
- if(l2)pc.drawText(l2,{x:xT,y:yC-8,size:30,font:fT,color:blanco});
- pc.drawRectangle({x:xT,y:yC-30,width:60,height:1.2,color:plata});
- pc.drawText(nom2,{x:xT,y:yC-58,size:18,font:fR,color:plata});
+ const hE=330,xE=110;if(esc1){const w=esc1.width*hE/esc1.height;pc.drawImage(esc1,{x:xE,y:(A4[1]-hE)/2,width:w,height:hE})}
+ const xT=xE+(esc1?esc1.width*hE/esc1.height:0)+60,yC=A4[1]/2;
+ pc.drawText(l1,{x:xT,y:yC+30,size:Math.min(40,(A4[0]-xT-50)/Math.max(1,fT.widthOfTextAtSize(l1,1))),font:fT,color:blanco});
+ if(l2)pc.drawText(l2,{x:xT,y:yC-14,size:40,font:fT,color:blanco});
+ pc.drawRectangle({x:xT,y:yC-40,width:80,height:1.2,color:plata});
+ pc.drawText(nom2,{x:xT,y:yC-72,size:22,font:fR,color:plata});
  if(dc)out.addPage(A4); // dorso de la portada en blanco
  // Las obras, en el orden de los repertorios
  for(const [k] of LIBRO_SEC)for(const it of secs[k]){if(it.ref||!it.pags)continue;for(const sx of it.src){
-  if(sx.doc){const cp=await out.copyPages(sx.doc,sx.doc.getPageIndices());cp.forEach(pg=>out.addPage(pg))}
+  if(sx.doc){let emb=null;try{emb=await out.embedPdf(sx.doc,sx.doc.getPageIndices())}catch{}
+   if(emb)for(const ep of emb){const pg=out.addPage(A4),m=14,sc=Math.min((A4[0]-2*m)/ep.width,(A4[1]-2*m)/ep.height);pg.drawPage(ep,{x:(A4[0]-ep.width*sc)/2,y:(A4[1]-ep.height*sc)/2,width:ep.width*sc,height:ep.height*sc})}
+   else{const cp=await out.copyPages(sx.doc,sx.doc.getPageIndices());cp.forEach(pg=>{const {width:w,height:h}=pg.getSize();if(h>w)pg.setRotation(PDFLib.degrees(90));out.addPage(pg)})}}
   else{const im=sx.png?await out.embedPng(sx.img):await out.embedJpg(sx.img);const pg=out.addPage(A4),m=24,sc=Math.min((A4[0]-2*m)/im.width,(A4[1]-2*m)/im.height);pg.drawImage(im,{x:(A4[0]-im.width*sc)/2,y:(A4[1]-im.height*sc)/2,width:im.width*sc,height:im.height*sc})}}}
  // Contraportada: escudo centrado y #SuenaLaImperial
  if(dc&&out.getPageCount()%2===0)out.addPage(A4); // la contraportada cae en página par (detrás)
  const cc=out.addPage(A4);fondo(cc);
- if(esc1){const h=230,w=esc1.width*h/esc1.height;cc.drawImage(esc1,{x:(A4[0]-w)/2,y:A4[1]/2-40,width:w,height:h})}
- const lema='#SuenaLaImperial',wl=fT.widthOfTextAtSize(lema,26);cc.drawText(lema,{x:(A4[0]-wl)/2,y:A4[1]/2-100,size:26,font:fT,color:blanco});
+ if(esc1){const h=280,w=esc1.width*h/esc1.height;cc.drawImage(esc1,{x:(A4[0]-w)/2,y:A4[1]/2-110,width:w,height:h})}
+ const lema='#SuenaLaImperial',wl=fT.widthOfTextAtSize(lema,28);cc.drawText(lema,{x:(A4[0]-wl)/2,y:A4[1]/2-165,size:28,font:fT,color:blanco});
  out.setTitle(wa(`Libro de partituras · ${voz}`));out.setAuthor(wa(S.cfg.nombre||'AM Cautivo'));
  const bytes=await out.save(),nom=`Libro de partituras ${voz}${quien?' '+quien:''} ${ver==='con'?'con':'sin'} numero`.replace(/[^\p{L}\p{N} ._-]/gu,'').replace(/\s+/g,' ').trim()+'.pdf';
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));a.download=nom;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
