@@ -16,10 +16,10 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const URL_APP = 'https://amcautivotoledo.github.io/gestion-am-cautivo/';
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono', 'privacidad', 'imagen', 'imagenFecha', 'confidencialidad'],
+  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono', 'privacidad', 'imagen', 'imagenFecha', 'confidencialidad', 'tutor2', 'tutor2Nombre', 'tutor2Telefono'],
   Gestores: ['email', 'nota', 'confidencialidad'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece', 'plazo', 'cerrada'],
-  Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante', 'alojamiento'],
+  Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante', 'alojamiento', 'por'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida', 'numeros'],
   Config: ['clave', 'valor'],
@@ -206,6 +206,13 @@ function verificar_(token) {
   return email;
 }
 
+/* Correos de los tutores de una fila (hasta dos: «tutor» y «tutor2»). */
+function tutoresDe_(c) {
+  const out = [];
+  [c.tutor, c.tutor2].forEach(function (t) { t = String(t || '').trim().toLowerCase(); if (t && out.indexOf(t) < 0) out.push(t); });
+  return out;
+}
+
 function propietario_() {
   return String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
 }
@@ -214,7 +221,7 @@ function quienSoy_(email) {
   const comps = componentes_();
   const fila = comps.filter(function (c) { return c.email === email; })[0];
   const comp = !!fila;
-  const tut = filas_('Componentes').filter(function (c) { return String(c.tutor || '').trim().toLowerCase() === email; }).map(function (c) { return c.email; });
+  const tut = filas_('Componentes').filter(function (c) { return tutoresDe_(c).indexOf(email) >= 0; }).map(function (c) { return c.email; });
   const gest = email === propietario_() || filas_('Gestores').some(function (g) { return g.email === email; });
   const junta = comp && esJunta_(fila.cargo);
   return { email: email, gestor: gest, junta: junta, ver: gest || junta, componente: comp, tutelados: tut, acceso: gest || comp || tut.length > 0, cargo: comp ? fila.cargo || '' : '', dirMusical: gest || (comp && fila.cargo === 'Dirección Musical') };
@@ -229,7 +236,7 @@ function quienSoy_(email) {
 function componentes_() {
   const banda = propietario_(), todas = filas_('Componentes');
   const tutores = {};
-  todas.forEach(function (c) { const t = String(c.tutor || '').trim().toLowerCase(); if (t) tutores[t] = true; });
+  todas.forEach(function (c) { tutoresDe_(c).forEach(function (t) { tutores[t] = true; }); });
   return todas.filter(function (c) { return c.email !== banda && c.voz !== TUTOR && !(!c.voz && tutores[c.email]); });
 }
 
@@ -259,7 +266,7 @@ function cargar_(req, yo) {
     miembros: miembros,
     gestores: yo.ver ? listaGestores_(comps) : [],
     eventos: filas_('Eventos').map(function (e) { e.voces = e.voces ? e.voces.split('|') : []; return e; }),
-    respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo, tr: r.transporte === 'Bus de la banda' ? 'bus' : r.transporte === 'Medios propios' ? 'propio' : '', ac: r.acompanante, al: r.alojamiento === 'Sí' ? 'si' : r.alojamiento === 'No' ? 'no' : '' }; }),
+    respuestas: resp.map(function (r) { return { eventoId: r.eventoId, email: r.email, por: r.por || '', pn: r.por ? nombrePor_(r.por, r.email) : '', f: r.fecha || '', e: r.respuesta === 'Asistirá' ? 'si' : 'no', t: r.motivoTipo, m: r.motivo, tr: r.transporte === 'Bus de la banda' ? 'bus' : r.transporte === 'Medios propios' ? 'propio' : '', ac: r.acompanante, al: r.alojamiento === 'Sí' ? 'si' : r.alojamiento === 'No' ? 'no' : '' }; }),
     asistencia: asis.map(function (a) { return { eventoId: a.eventoId, email: a.email, v: { Presente: 'p', Falta: 'f', Justificada: 'j' }[a.estado] }; }),
     partituras: partituras,
     formaciones: formacionesPara_(comps),
@@ -271,6 +278,22 @@ function cargar_(req, yo) {
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
     copias: yo.gestor ? estadoCopias_() : null
   };
+}
+
+/* Nombre de quien respondió por otra persona: su tutor/a (por el nombre que dio), otro componente o la junta. */
+let CACHE_NOMBRES_ = null;
+function nombrePor_(por, email) {
+  if (!CACHE_NOMBRES_) {
+    CACHE_NOMBRES_ = { comp: {}, tut: {} };
+    filas_('Componentes').forEach(function (c) {
+      CACHE_NOMBRES_.comp[c.email] = ((c.nombre || '') + ' ' + (c.apellidos || '')).trim();
+      if (c.tutor) CACHE_NOMBRES_.tut[c.email + '|' + String(c.tutor).toLowerCase()] = c.tutorNombre;
+      if (c.tutor2) CACHE_NOMBRES_.tut[c.email + '|' + String(c.tutor2).toLowerCase()] = c.tutor2Nombre;
+    });
+  }
+  const k = email + '|' + por;
+  if (k in CACHE_NOMBRES_.tut) return (CACHE_NOMBRES_.tut[k] || CACHE_NOMBRES_.comp[por] || 'su otro tutor/a');
+  return CACHE_NOMBRES_.comp[por] || (por === propietario_() ? 'la junta' : 'la junta (' + por + ')');
 }
 
 function listaGestores_(comps) {
@@ -361,8 +384,19 @@ function guardarFicha_(req, yo) {
     if (t && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) throw new Error('El correo del tutor no es válido');
     fila.tutor = t;
   } else fila.tutor = prev ? (prev.tutor || '') : '';
-  ['tutorNombre', 'tutorTelefono'].forEach(function (k) { fila[k] = yo.gestor && f[k] !== undefined ? txt_(f[k]) : (prev ? (prev[k] || '') : ''); });
+  if (yo.gestor && f.tutor2 !== undefined) {
+    const t2 = txt_(f.tutor2).toLowerCase();
+    if (t2 && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t2)) throw new Error('El correo del segundo tutor no es válido');
+    if (t2 && t2 === fila.tutor) throw new Error('Los dos tutores tienen el mismo correo');
+    if (t2 && t2 === email) throw new Error('El segundo tutor no puede ser la misma persona');
+    fila.tutor2 = t2;
+  } else fila.tutor2 = prev ? (prev.tutor2 || '') : '';
+  ['tutorNombre', 'tutorTelefono', 'tutor2Nombre', 'tutor2Telefono'].forEach(function (k) { fila[k] = yo.gestor && f[k] !== undefined ? txt_(f[k]) : (prev ? (prev[k] || '') : ''); });
   if (!fila.tutor) { fila.tutorNombre = ''; fila.tutorTelefono = ''; }
+  if (!fila.tutor2) { fila.tutor2Nombre = ''; fila.tutor2Telefono = ''; }
+  // Si solo queda el segundo tutor, pasa a ser el primero
+  if (!fila.tutor && fila.tutor2) { fila.tutor = fila.tutor2; fila.tutorNombre = fila.tutor2Nombre; fila.tutorTelefono = fila.tutor2Telefono; fila.tutor2 = ''; fila.tutor2Nombre = ''; fila.tutor2Telefono = ''; }
+  asegurarNuevas_();
   const falta = faltanEnFicha_(fila);
   if (!yo.gestor && falta.length) throw new Error('Faltan datos: ' + falta.join(', '));
   fila.alta = prev ? prev.alta : ahora_();
@@ -383,7 +417,12 @@ function guardarTutor_(req, yo) {
   const nombre = txt_(req.nombre), tel = txt_(req.telefono);
   if (!nombre) throw new Error('Escribe tu nombre y apellidos');
   if (tel.replace(/\D/g, '').length < 9) throw new Error('Escribe un teléfono válido');
-  hijos.forEach(function (h) { upsert_('Componentes', ['email'], { email: h, tutorNombre: nombre, tutorTelefono: tel }); });
+  const filas = filas_('Componentes');
+  hijos.forEach(function (h) {
+    const c = filas.filter(function (x) { return x.email === h; })[0] || {};
+    const segundo = String(c.tutor2 || '').trim().toLowerCase() === yo.email && String(c.tutor || '').trim().toLowerCase() !== yo.email;
+    upsert_('Componentes', ['email'], segundo ? { email: h, tutor2Nombre: nombre, tutor2Telefono: tel } : { email: h, tutorNombre: nombre, tutorTelefono: tel });
+  });
   return true;
 }
 
@@ -424,7 +463,8 @@ function responder_(req, yo) {
     transporte: tr, acompanante: ac, alojamiento: al,
     eventoId: ev.id, email: yo.email, evento: ev.fecha + ' · ' + (ev.titulo || ev.tipo),
     componente: ((comp.nombre || '') + ' ' + (comp.apellidos || '')).trim() || yo.email,
-    respuesta: si ? 'Asistirá' : 'No asistirá', motivoTipo: si ? '' : txt_(req.t), motivo: si ? '' : txt_(req.m).slice(0, 500), fecha: ahora_()
+    respuesta: si ? 'Asistirá' : 'No asistirá', motivoTipo: si ? '' : txt_(req.t), motivo: si ? '' : txt_(req.m).slice(0, 500), fecha: ahora_(),
+    por: yo.por && yo.por !== yo.email ? yo.por : ''
   });
   return true;
 }
@@ -554,7 +594,7 @@ function marcarNumeros_(req) {
 }
 
 /* Columnas añadidas después de crear la hoja: se crean solas, vacías. */
-const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento'], Componentes: ['privacidad', 'imagen', 'imagenFecha', 'confidencialidad'], Gestores: ['confidencialidad'] };
+const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento', 'por'], Componentes: ['privacidad', 'imagen', 'imagenFecha', 'confidencialidad', 'tutor2', 'tutor2Nombre', 'tutor2Telefono'], Gestores: ['confidencialidad'] };
 function asegurarNuevas_() {
   Object.keys(COLUMNAS_NUEVAS).forEach(function (n) {
     const sh = SpreadsheetApp.getActive().getSheetByName(n);
@@ -599,7 +639,7 @@ function responderComo_(req, yo) {
   const para = String(req.para || '').toLowerCase();
   if (para && para !== yo.email) {
     if ((yo.tutelados || []).indexOf(para) < 0) throw new Error('Solo puedes responder por las personas a tu cargo');
-    return responder_(req, { email: para });
+    return responder_(req, { email: para, por: yo.email });
   }
   if (!yo.componente) throw new Error('No figuras como componente; responde por las personas a tu cargo');
   return responder_(req, yo);
@@ -608,7 +648,7 @@ function responderComo_(req, yo) {
 function responderPor_(req, yo) {
   const email = String(req.email || '').toLowerCase();
   if (!filas_('Componentes').some(function (c) { return c.email === email; })) throw new Error('Componente no encontrado');
-  return responder_(req, { email: email, porGestor: true });
+  return responder_(req, { email: email, porGestor: true, por: yo.email });
 }
 
 function altas_(req) {
@@ -1074,13 +1114,15 @@ function destinatariosInv_() {
     out[c.email] = { email: c.email, nombre: nombre(c), componente: true, hijos: [], hecho: c.fichaCompleta === 'x' || !!c.fichaCompleta };
   });
   todas.forEach(function (c) {
-    const t = String(c.tutor || '').trim().toLowerCase();
-    if (!correoValido_(t) || t === banda) return;
-    const propia = todas.filter(function (x) { return x.email === t; })[0];
-    const r = out[t] || (out[t] = { email: t, nombre: (propia && nombre(propia)) || c.tutorNombre || '', componente: false, hijos: [], hecho: true });
-    if (!r.nombre && c.tutorNombre) r.nombre = c.tutorNombre;
-    r.hijos.push(nombre(c) || 'tu hijo/a');
-    if (!c.fichaCompleta) r.hecho = false;
+    [[c.tutor, c.tutorNombre], [c.tutor2, c.tutor2Nombre]].forEach(function (par) {
+      const t = String(par[0] || '').trim().toLowerCase(), tn = par[1] || '';
+      if (!correoValido_(t) || t === banda) return;
+      const propia = todas.filter(function (x) { return x.email === t; })[0];
+      const r = out[t] || (out[t] = { email: t, nombre: (propia && nombre(propia)) || tn, componente: false, hijos: [], hecho: true });
+      if (!r.nombre && tn) r.nombre = tn;
+      if (r.hijos.indexOf(nombre(c) || 'tu hijo/a') < 0) r.hijos.push(nombre(c) || 'tu hijo/a');
+      if (!c.fichaCompleta) r.hecho = false;
+    });
   });
   // Ya ha entrado: hay registro de acceso, o una sesión abierta, o su ficha (y la de sus menores) está completa.
   const props = PropertiesService.getScriptProperties().getProperties(), ses = {};
@@ -1196,15 +1238,15 @@ function cambiarCorreo_(req) {
   const banda = propietario_();
   if (antes === banda || nuevo === banda) throw new Error('No se puede usar la cuenta de la agrupación');
   const todas = filas_('Componentes');
-  const esta = todas.some(function (c) { return c.email === antes || String(c.tutor || '').trim().toLowerCase() === antes; });
+  const esta = todas.some(function (c) { return c.email === antes || tutoresDe_(c).indexOf(antes) >= 0; });
   if (!esta) throw new Error('Ese correo no está dado de alta');
   if (todas.some(function (c) { return c.email === nuevo; })) throw new Error('El correo ' + nuevo + ' ya pertenece a otra persona dada de alta');
   const gest = filas_('Gestores');
   if (gest.some(function (g) { return g.email === nuevo; }) && gest.some(function (g) { return g.email === antes; })) throw new Error('El correo ' + nuevo + ' ya es gestor');
 
-  cambiarColumna_('Componentes', ['email', 'tutor'], antes, nuevo);
+  cambiarColumna_('Componentes', ['email', 'tutor', 'tutor2'], antes, nuevo);
   cambiarColumna_('Gestores', ['email'], antes, nuevo);
-  cambiarColumna_('Respuestas', ['email'], antes, nuevo);
+  cambiarColumna_('Respuestas', ['email', 'por'], antes, nuevo);
   cambiarColumna_('Asistencia', ['email'], antes, nuevo);
   // Formaciones: cada sitio guarda el correo de quien lo ocupa
   filas_('Formaciones').forEach(function (f) {
@@ -1310,10 +1352,10 @@ function revisionInv_() {
   const banda = propietario_(), todas = filas_('Componentes'), out = [], vistos = {};
   const nombre = function (c) { return ((c.nombre || '') + ' ' + (c.apellidos || '')).trim() || c.email || '(fila sin nombre)'; };
   todas.forEach(function (c) {
-    const m = String(c.email || '').trim().toLowerCase(), t = String(c.tutor || '').trim().toLowerCase();
+    const m = String(c.email || '').trim().toLowerCase(), t = tutoresDe_(c).filter(correoValido_).join(' y ');
     if (m && m === banda) { out.push({ nombre: nombre(c), email: m, motivo: 'Es la cuenta de la agrupación: no se invita.' }); return; }
     if (!correoValido_(m)) {
-      if (correoValido_(t)) out.push({ nombre: nombre(c), email: m, motivo: 'Menor sin correo: la invitación le llega a su tutor/a (' + t + ').' });
+      if (t) out.push({ nombre: nombre(c), email: m, motivo: 'Menor sin correo: la invitación le llega a su tutor/a (' + t + ').' });
       else out.push({ nombre: nombre(c), email: m, motivo: m && m.indexOf('sin-correo') !== 0 ? 'El correo no es válido («' + m + '»): corrígelo en la hoja.' : 'No tiene correo ni tutor con correo: no se le puede invitar.' });
       return;
     }
@@ -1871,11 +1913,11 @@ const MOTIVO_DIAS = 365;           // el detalle escrito de las ausencias se bor
 /* Cargos que ven la ficha completa de todo el personal (además de los gestores). */
 const CARGOS_COMPLETO = ['Presidente', 'Vicepresidente', 'Secretario/RRSS'];
 /* Datos de la ficha que ve el resto de la junta: lo básico y lo que necesita su cargo. */
-const FICHA_BASICA = ['email', 'nombre', 'apellidos', 'voz', 'cargo', 'ingreso', 'alta', 'actualizado', 'fichaCompleta', 'tutor', 'tutorNombre', 'imagen'];
+const FICHA_BASICA = ['email', 'nombre', 'apellidos', 'voz', 'cargo', 'ingreso', 'alta', 'actualizado', 'fichaCompleta', 'tutor', 'tutorNombre', 'tutor2', 'tutor2Nombre', 'imagen'];
 const FICHA_CARGO = {
   'Uniformidad': ['chaqueta', 'talla', 'mantolin'],
   'Instrumentos': ['instrumento', 'nserie', 'cornetaPistones', 'seriePistones'],
-  'Protocolo': ['nacimiento', 'telefono', 'tutorTelefono'] // viajes y alojamiento: edad y contacto
+  'Protocolo': ['nacimiento', 'telefono', 'tutorTelefono', 'tutor2Telefono'] // viajes y alojamiento: edad y contacto
 };
 function accesoCompleto_(yo) { return !!yo.gestor || CARGOS_COMPLETO.indexOf(yo.cargo) >= 0; }
 
