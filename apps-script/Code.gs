@@ -416,12 +416,17 @@ function guardarTutor_(req, yo) {
   if (!hijos.length) throw new Error('No tienes menores a tu cargo');
   const nombre = txt_(req.nombre), tel = txt_(req.telefono);
   if (!nombre) throw new Error('Escribe tu nombre y apellidos');
-  if (tel.replace(/\D/g, '').length < 9) throw new Error('Escribe un teléfono válido');
   const filas = filas_('Componentes');
-  hijos.forEach(function (h) {
+  // El segundo tutor solo da su nombre (la ficha y los datos ya los puso el primero); el teléfono es opcional.
+  const esSegundo = function (h) {
     const c = filas.filter(function (x) { return x.email === h; })[0] || {};
-    const segundo = String(c.tutor2 || '').trim().toLowerCase() === yo.email && String(c.tutor || '').trim().toLowerCase() !== yo.email;
-    upsert_('Componentes', ['email'], segundo ? { email: h, tutor2Nombre: nombre, tutor2Telefono: tel } : { email: h, tutorNombre: nombre, tutorTelefono: tel });
+    return String(c.tutor2 || '').trim().toLowerCase() === yo.email && String(c.tutor || '').trim().toLowerCase() !== yo.email;
+  };
+  if (!hijos.every(esSegundo) && tel.replace(/\D/g, '').length < 9) throw new Error('Escribe un teléfono válido');
+  asegurarNuevas_();
+  hijos.forEach(function (h) {
+    if (esSegundo(h)) { const d = { email: h, tutor2Nombre: nombre }; if (tel) d.tutor2Telefono = tel; upsert_('Componentes', ['email'], d); }
+    else upsert_('Componentes', ['email'], { email: h, tutorNombre: nombre, tutorTelefono: tel });
   });
   return true;
 }
@@ -1118,7 +1123,10 @@ function destinatariosInv_() {
       const t = String(par[0] || '').trim().toLowerCase(), tn = par[1] || '';
       if (!correoValido_(t) || t === banda) return;
       const propia = todas.filter(function (x) { return x.email === t; })[0];
-      const r = out[t] || (out[t] = { email: t, nombre: (propia && nombre(propia)) || tn, componente: false, hijos: [], hecho: true });
+      const r = out[t] || (out[t] = { email: t, nombre: (propia && nombre(propia)) || tn, componente: false, hijos: [], hecho: true, segundo: true });
+      if (par[0] !== c.tutor2 || !c.fichaCompleta) r.segundo = false;
+      // Al 2º tutor no le basta con que la ficha esté hecha (la hizo el otro): cuenta como dentro solo si ha entrado de verdad.
+      if (par[0] === c.tutor2) r.hecho = false;
       if (!r.nombre && tn) r.nombre = tn;
       if (r.hijos.indexOf(nombre(c) || 'tu hijo/a') < 0) r.hijos.push(nombre(c) || 'tu hijo/a');
       if (!c.fichaCompleta) r.hecho = false;
@@ -1159,7 +1167,9 @@ function mensajeInv_(r) {
     li(['<b>Si es un correo de Gmail:</b> pulsa «Iniciar sesión con Google».',
         '<b>Si es de otro tipo</b> (Hotmail, Outlook, iCloud, Yahoo…): pulsa «Entrar con un código por correo», escribe tu correo y te llegará un código de 6 dígitos. Si no lo ves, mira en el correo no deseado.']) +
     h('Primer acceso: ' + (tutor ? 'vuestros datos' : 'tu ficha')) +
-    (tutor
+    (tutor && r.segundo && !r.componente
+      ? p('La ficha de ' + esc_(hijos) + ' ya está rellena. La primera vez, la app solo te pedirá tu nombre; después podrás ver sus convocatorias y responder por ' + (r.hijos.length > 1 ? 'ellos' : 'él o ella') + '. Si el otro tutor/a ya ha respondido, lo verás indicado y no hace falta que respondas de nuevo.')
+      : tutor
       ? p('La primera vez, la app te pedirá tus datos como tutor/a (nombre y teléfono) y después la ficha de datos personales de ' + esc_(hijos) + (r.componente ? ', además de la tuya' : '') + '. Es obligatorio completarlas para seguir.')
       : p('La primera vez, la app te pedirá rellenar tu <b>ficha de datos personales</b>: nombre, fecha de nacimiento, teléfono, año de ingreso, voz, chaqueta e instrumento. Es obligatorio completarla para seguir.')) +
     p('Revisa bien los datos antes de guardar: una vez guardada, la ficha queda bloqueada y solo la junta puede modificarla.') +
