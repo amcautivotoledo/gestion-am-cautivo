@@ -176,6 +176,7 @@ const ACCIONES = {
   invitaciones: { gestor: true, run: invitaciones_ },
   invitar: { audita: true, escribe: true, gestor: true, run: invitar_ },
   invitacionMuestra: { gestor: true, run: invitacionMuestra_ },
+  cambiarCorreo: { audita: true, escribe: true, gestor: true, run: cambiarCorreo_ },
   aceptarSolicitud: { audita: true, escribe: true, run: aceptarSolicitud_ },
   privacidad: { audita: true, escribe: true, run: privacidad_ },
   misDatos: { audita: true, run: misDatos_ },
@@ -1172,6 +1173,72 @@ function invitar_(req) {
   return { enviados: env, errores: err, enCola: cola.length, lista: destinatariosInv_(), cuota: cuotaInv_() };
 }
 
+/* Corrige un correo mal escrito (de un componente o de un tutor/a): lo cambia en todas las
+   pestañas, anula la invitación enviada al correo equivocado (ya no puede entrar con él:
+   se cierran sus sesiones y sus códigos) y, si se pide, manda la invitación al correcto. */
+function cambiarColumna_(n, cols, antes, nuevo) {
+  const sh = hoja_(n), cab = cabecera_(sh), last = sh.getLastRow();
+  if (last < 2) return 0;
+  const idx = cols.map(function (k) { return cab.indexOf(k); }).filter(function (i) { return i >= 0; });
+  if (!idx.length) return 0;
+  const rango = sh.getRange(2, 1, last - 1, cab.length), datos = rango.getDisplayValues();
+  let n2 = 0;
+  datos.forEach(function (r) { idx.forEach(function (i) { if (String(r[i]).trim().toLowerCase() === antes) { r[i] = nuevo; n2++; } }); });
+  if (n2) rango.setNumberFormat('@').setValues(datos);
+  return n2;
+}
+
+function cambiarCorreo_(req) {
+  const antes = String(req.antes || '').trim().toLowerCase(), nuevo = String(req.nuevo || '').trim().toLowerCase();
+  if (!antes) throw new Error('Falta el correo que hay que cambiar');
+  if (!correoValido_(nuevo)) throw new Error('El correo nuevo no es válido');
+  if (nuevo === antes) throw new Error('El correo nuevo es igual al anterior');
+  const banda = propietario_();
+  if (antes === banda || nuevo === banda) throw new Error('No se puede usar la cuenta de la agrupación');
+  const todas = filas_('Componentes');
+  const esta = todas.some(function (c) { return c.email === antes || String(c.tutor || '').trim().toLowerCase() === antes; });
+  if (!esta) throw new Error('Ese correo no está dado de alta');
+  if (todas.some(function (c) { return c.email === nuevo; })) throw new Error('El correo ' + nuevo + ' ya pertenece a otra persona dada de alta');
+  const gest = filas_('Gestores');
+  if (gest.some(function (g) { return g.email === nuevo; }) && gest.some(function (g) { return g.email === antes; })) throw new Error('El correo ' + nuevo + ' ya es gestor');
+
+  cambiarColumna_('Componentes', ['email', 'tutor'], antes, nuevo);
+  cambiarColumna_('Gestores', ['email'], antes, nuevo);
+  cambiarColumna_('Respuestas', ['email'], antes, nuevo);
+  cambiarColumna_('Asistencia', ['email'], antes, nuevo);
+  // Formaciones: cada sitio guarda el correo de quien lo ocupa
+  filas_('Formaciones').forEach(function (f) {
+    let asig;
+    try { asig = JSON.parse(f.asig || '{}'); } catch (e) { return; }
+    let cambia = false;
+    Object.keys(asig).forEach(function (s) { if (String(asig[s]).toLowerCase() === antes) { asig[s] = nuevo; cambia = true; } });
+    if (cambia) upsert_('Formaciones', ['id'], { id: f.id, asig: JSON.stringify(asig) });
+  });
+  // Registros de la junta que guarden el correo (p. ej. quién publica en RRSS)
+  const shR = hoja_('Registros'), cabR = cabecera_(shR), iD = cabR.indexOf('datos'), lastR = shR.getLastRow();
+  if (iD >= 0 && lastR > 1) {
+    const rg = shR.getRange(2, iD + 1, lastR - 1, 1), v = rg.getDisplayValues(), buscar = '"' + antes + '"';
+    let cambia = false;
+    v.forEach(function (r) { if (String(r[0]).toLowerCase().indexOf(buscar) >= 0) { r[0] = String(r[0]).split(buscar).join('"' + nuevo + '"'); cambia = true; } });
+    if (cambia) rg.setNumberFormat('@').setValues(v);
+  }
+  // El correo equivocado deja de servir: fuera invitación, cola, accesos, sesiones y códigos.
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty('inv_' + antes);
+  props.deleteProperty('acc_' + hash_(antes));
+  const cola = JSON.parse(props.getProperty('inv_cola') || '[]').filter(function (m) { return m !== antes; });
+  props.setProperty('inv_cola', JSON.stringify(cola));
+  cerrarSesionesDe_(antes);
+  try { const cache = CacheService.getScriptCache(); cache.remove('cod_' + hash_(antes)); cache.remove('acc_' + hash_(antes)); } catch (e) {}
+
+  let invitado = false, enCola = false;
+  if (req.invitar) {
+    const r = invitar_({ email: nuevo });
+    invitado = r.enviados > 0; enCola = r.enCola > 0 && !invitado;
+  }
+  return { invitado: invitado, enCola: enCola, lista: destinatariosInv_(), cuota: cuotaInv_(), cola: JSON.parse(props.getProperty('inv_cola') || '[]').length };
+}
+
 function procesarColaInv_() {
   const props = PropertiesService.getScriptProperties();
   let cola = JSON.parse(props.getProperty('inv_cola') || '[]');
@@ -1929,6 +1996,7 @@ function detalleAuditoria_(req, yo) {
   if (a === 'privacidad') return (String(req.email || yo.email).toLowerCase() !== yo.email ? 'por ' + req.email + ' · ' : '') + (req.aceptar ? 'acepta aviso ' + PRIV_VER : '') + (req.imagen ? ' · imagen: ' + req.imagen : '');
   if (a === 'archivo' || a === 'borrarEvento') return 'id ' + (req.id || '');
   if (a === 'responderPor') return 'respuesta de ' + req.email + ' a ' + req.eventoId;
+  if (a === 'cambiarCorreo') return 'cambia el correo ' + req.antes + ' por ' + req.nuevo + (req.invitar ? ' y le invita' : '');
   if (a === 'invitar') return req.email ? 'a ' + req.email : 'invitaciones pendientes';
   if (a === 'aceptarSolicitud') return 'solicitud ' + (req.ref || '');
   if (a === 'confidencialidad') return 'acepta el compromiso de confidencialidad ' + CONF_VER + ' (' + rolConf_(yo) + ')';
