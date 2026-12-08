@@ -16,8 +16,8 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const URL_APP = 'https://amcautivotoledo.github.io/gestion-am-cautivo/';
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono', 'privacidad', 'imagen', 'imagenFecha'],
-  Gestores: ['email', 'nota'],
+  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono', 'privacidad', 'imagen', 'imagenFecha', 'confidencialidad'],
+  Gestores: ['email', 'nota', 'confidencialidad'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece', 'plazo', 'cerrada'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante', 'alojamiento'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
@@ -111,8 +111,13 @@ function doPost(e) {
     if (req.action === 'pedirCodigo') return json_({ ok: true, data: pedirCodigo_(req) });
     if (req.action === 'verificarCodigo') return json_({ ok: true, data: verificarCodigo_(req) });
     const email = String(req.token || '').indexOf('amc_') === 0 ? verificarSesion_(req.token) : verificar_(req.token);
-    const yo = quienSoy_(email);
+    let yo = quienSoy_(email);
     if (!yo.acceso || !email) return json_({ ok: false, error: 'sin_acceso' });
+    // Junta y gestores: hasta aceptar el compromiso de confidencialidad, solo ven lo suyo (como un componente)
+    const rolConf = rolConf_(yo);
+    if (rolConf && req.action !== 'confidencialidad' && !confOk_(yo.email, rolConf)) {
+      yo = Object.assign({}, yo, { gestor: false, junta: false, ver: false, dirMusical: false, cargo: '', pendConf: rolConf });
+    }
     try { marcarAcceso_(email); } catch (e2) {}
     const fn = ACCIONES[req.action];
     if (!fn) return json_({ ok: false, error: 'accion_desconocida' });
@@ -175,7 +180,8 @@ const ACCIONES = {
   privacidad: { audita: true, escribe: true, run: privacidad_ },
   misDatos: { audita: true, run: misDatos_ },
   cerrarSesiones: { audita: true, run: cerrarSesiones_ },
-  auditoria: { gestor: true, run: verAuditoria_ }
+  auditoria: { gestor: true, run: verAuditoria_ },
+  confidencialidad: { audita: true, escribe: true, run: confidencialidad_ }
 };
 
 /* ------------------------------------------------------------------ */
@@ -245,7 +251,7 @@ function cargar_(req, yo) {
     miembros = comps.filter(function (c) { return personas.indexOf(c.email) >= 0; });
   }
   return {
-    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, dirMusical: !!yo.dirMusical, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_(), completo: accesoCompleto_(yo) },
+    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, dirMusical: !!yo.dirMusical, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_(), completo: accesoCompleto_(yo), pendConf: yo.pendConf || '' },
     privVer: PRIV_VER,
     cfg: cfg,
     miembros: miembros,
@@ -267,7 +273,9 @@ function cargar_(req, yo) {
 
 function listaGestores_(comps) {
   const out = [{ email: propietario_(), origen: 'propietario' }];
-  filas_('Gestores').forEach(function (g) { out.push({ email: g.email, origen: 'lista' }); });
+  const confC = {};
+  filas_('Componentes').forEach(function (c) { if (c.confidencialidad) confC[c.email] = c.confidencialidad; });
+  filas_('Gestores').forEach(function (g) { out.push({ email: g.email, origen: 'lista', conf: confC[g.email] || g.confidencialidad || '' }); });
   const vistos = {};
   return out.filter(function (g) { if (vistos[g.email]) return false; vistos[g.email] = true; return true; });
 }
@@ -544,7 +552,7 @@ function marcarNumeros_(req) {
 }
 
 /* Columnas añadidas después de crear la hoja: se crean solas, vacías. */
-const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento'], Componentes: ['privacidad', 'imagen', 'imagenFecha'] };
+const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento'], Componentes: ['privacidad', 'imagen', 'imagenFecha', 'confidencialidad'], Gestores: ['confidencialidad'] };
 function asegurarNuevas_() {
   Object.keys(COLUMNAS_NUEVAS).forEach(function (n) {
     const sh = SpreadsheetApp.getActive().getSheetByName(n);
@@ -1922,6 +1930,7 @@ function detalleAuditoria_(req, yo) {
   if (a === 'responderPor') return 'respuesta de ' + req.email + ' a ' + req.eventoId;
   if (a === 'invitar') return req.email ? 'a ' + req.email : 'invitaciones pendientes';
   if (a === 'aceptarSolicitud') return 'solicitud ' + (req.ref || '');
+  if (a === 'confidencialidad') return 'acepta el compromiso de confidencialidad ' + CONF_VER + ' (' + rolConf_(yo) + ')';
   return req.email ? String(req.email) : '';
 }
 function verAuditoria_() {
@@ -1929,4 +1938,30 @@ function verAuditoria_() {
   if (!sh || sh.getLastRow() < 2) return [];
   const n = Math.min(300, sh.getLastRow() - 1);
   return sh.getRange(sh.getLastRow() - n + 1, 1, n, 4).getDisplayValues().reverse();
+}
+
+/* Compromiso de confidencialidad (art. 5 LOPDGDD) para la junta y los gestores.
+   Se acepta en la app; se vuelve a pedir si cambia el cargo o si se sube CONF_VER (texto en confidencialidad.html). */
+const CONF_VER = '2026-12';
+function rolConf_(yo) {
+  if (yo.email === propietario_()) return '';
+  if (yo.junta) return yo.cargo;
+  if (yo.gestor) return 'Gestor';
+  return '';
+}
+function confGuardada_(email) {
+  const c = filas_('Componentes').filter(function (r) { return r.email === email; })[0];
+  if (c && c.confidencialidad) return c.confidencialidad;
+  const g = filas_('Gestores').filter(function (r) { return r.email === email; })[0];
+  return g && g.confidencialidad || '';
+}
+function confOk_(email, rol) { return String(confGuardada_(email)).indexOf(CONF_VER + ' · ' + rol + ' ·') === 0; }
+function confidencialidad_(req, yo) {
+  const rol = rolConf_(yo);
+  if (!rol) throw new Error('Solo la junta y los gestores aceptan este compromiso');
+  asegurarNuevas_();
+  const valor = CONF_VER + ' · ' + rol + ' · ' + ahora_();
+  if (filas_('Componentes').some(function (c) { return c.email === yo.email; })) upsert_('Componentes', ['email'], { email: yo.email, confidencialidad: valor });
+  else upsert_('Gestores', ['email'], { email: yo.email, confidencialidad: valor });
+  return true;
 }
