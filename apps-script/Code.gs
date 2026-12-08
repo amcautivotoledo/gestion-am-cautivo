@@ -243,7 +243,8 @@ function cargar_(req, yo) {
   let resp = filas_('Respuestas');
   let asis = filas_('Asistencia');
   let miembros = comps;
-  if (yo.ver && !accesoCompleto_(yo)) miembros = comps.map(function (c) { return recortarFicha_(c, yo); });
+  // La junta con acceso limitado ve recortadas las fichas ajenas; la suya y las de sus menores, completas
+  if (yo.ver && !accesoCompleto_(yo)) miembros = comps.map(function (c) { return personas.indexOf(c.email) >= 0 ? c : recortarFicha_(c, yo); });
   if (!yo.ver) {
     partituras = partituras.filter(function (p) { return susVoces.some(function (v) { return vePartitura_(p.voz, v); }); });
     resp = resp.filter(function (r) { return personas.indexOf(r.email) >= 0; });
