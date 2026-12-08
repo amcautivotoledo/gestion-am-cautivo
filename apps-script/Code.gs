@@ -259,6 +259,11 @@ function cargar_(req, yo) {
     asis = asis.filter(function (a) { return personas.indexOf(a.email) >= 0; });
     miembros = comps.filter(function (c) { return personas.indexOf(c.email) >= 0; });
   }
+  // Acompañante: solo cuenta en menores (si un adulto tenía uno guardado de antes, no se muestra ni se cuenta)
+  const nacDe = {}, fechaEv = {};
+  comps.forEach(function (c) { nacDe[c.email] = c.nacimiento; });
+  filas_('Eventos').forEach(function (e) { fechaEv[e.id] = e.fecha; });
+  resp.forEach(function (r) { if (r.acompanante && !esMenor_(nacDe[r.email], fechaEv[r.eventoId])) r.acompanante = ''; });
   return {
     yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, dirMusical: !!yo.dirMusical, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_(), completo: accesoCompleto_(yo), pendConf: yo.pendConf || '' },
     privVer: PRIV_VER,
@@ -460,8 +465,10 @@ function responder_(req, yo) {
       al = req.al === 'si' ? 'Sí' : req.al === 'no' ? 'No' : '';
       if (!al) throw new Error('Indica si necesitas el alojamiento de la banda');
     }
-    ac = txt_(req.ac).slice(0, 120);
-    if (!ac && esMenor_(comp.nacimiento, ev.fecha)) throw new Error('Indica el nombre del acompañante');
+    // Solo los menores de edad llevan acompañante (uno). A un adulto no se le guarda nunca.
+    const menor = esMenor_(comp.nacimiento, ev.fecha);
+    ac = menor ? txt_(req.ac).slice(0, 120) : '';
+    if (!ac && menor) throw new Error('Indica el nombre del acompañante');
   }
   asegurarNuevas_();
   upsert_('Respuestas', ['eventoId', 'email'], {
