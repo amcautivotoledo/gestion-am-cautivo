@@ -1004,8 +1004,20 @@ function datosAct(evId){const e={id:evId,...S.ev[evId]},ids=cuenta(e).ids,R=u=>r
  const o=ofrece(e),si=ids.filter(u=>R(u).e==='si').sort(ord),no=ids.filter(u=>R(u).e==='no').sort(ord),pe=ids.filter(u=>!resp(u,evId)).sort(ord);
  const bus=o!=='nada'?si.filter(u=>R(u).tr==='bus'):[],prop=o!=='nada'?si.filter(u=>R(u).tr==='propio'):[],sinTr=o!=='nada'?si.filter(u=>!R(u).tr):[];
  const aloj=o==='bus_aloj'?si.filter(u=>R(u).al==='si'):[],noAloj=o==='bus_aloj'?si.filter(u=>R(u).al==='no'):[],sinAl=o==='bus_aloj'?si.filter(u=>!R(u).al):[];
- const ac=l=>l.filter(u=>R(u).ac).length;
- return {e,o,ids,si,no,pe,bus,prop,sinTr,aloj,noAloj,sinAl,acBus:ac(bus),acAloj:ac(aloj),incomp:si.filter(u=>faltaResp(R(u),e)),R}}
+ /* Acompañantes que de verdad ocupan plaza en una lista (bus o alojamiento):
+    no cuenta si el acompañante ya va en esa lista como componente (p. ej. el padre músico),
+    y si varios hermanos llevan al mismo acompañante, cuenta una sola vez. */
+ const acInfo=l=>{const enL=new Set(l),nombres=l.map(u=>[u,norm(nombre(u)).split(' ').filter(Boolean)]),vistos={},nota={};let n=0;
+  const esDe=(a,pal)=>{const w=a.split(' ').filter(Boolean);return w.length>=2&&w.every(x=>pal.includes(x))};
+  for(const u of l){const ac=String(R(u).ac||'').trim();if(!ac)continue;const m=S.mi[u]||{},a=norm(ac);
+   let t='';if(m.tutor&&a&&a===norm(m.tutorNombre||''))t=m.tutor;else if(m.tutor2&&a&&a===norm(m.tutor2Nombre||''))t=m.tutor2;
+   const comp=t&&enL.has(t)?t:(nombres.find(([v,pal])=>v!==u&&(norm(nombre(v))===a||esDe(a,pal)))||[])[0];
+   if(comp){nota[u]='ya va como componente ('+nombre(comp)+')';continue}
+   const k=t||a;if(vistos[k]){nota[u]='mismo acompañante que '+nombre(vistos[k]);continue}
+   vistos[k]=u;n++}
+  return {n,nota}};
+ const iB=acInfo(bus),iA=acInfo(aloj);
+ return {e,o,ids,si,no,pe,bus,prop,sinTr,aloj,noAloj,sinAl,acBus:iB.n,acAloj:iA.n,notaBus:iB.nota,notaAloj:iA.nota,incomp:si.filter(u=>faltaResp(R(u),e)),R}}
 const regDe=(area,sec,evId)=>regs(area,sec).filter(r=>r.d.evento===evId);
 const docCierre=(area,sec,evId)=>regDe(area,sec,evId).find(r=>r.d.auto==='1');
 const sumaReg=(area,sec,evId,k)=>regDe(area,sec,evId).filter(r=>r.d.auto!=='1').reduce((s,r)=>s+(+r.d[k]||0),0);
@@ -1024,19 +1036,19 @@ function vAsisAct(){
 }
 function vAutobuses(){
  const acts=actsGestion(e=>ofrece(e)!=='nada');
- let h=`<div class="pan"><h3>Autobuses por actuación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">En directo con las respuestas de los componentes. Los menores cuentan con su acompañante. Al cerrar la convocatoria se guarda aquí el Excel con las listas (con una columna para pasar lista al subir).</p>`;
+ let h=`<div class="pan"><h3>Autobuses por actuación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">En directo con las respuestas de los componentes. Los menores cuentan con su acompañante (una sola vez si acompaña a varios hermanos, y nada si ya va como componente). Al cerrar la convocatoria se guarda aquí el Excel con las listas (con una columna para pasar lista al subir).</p>`;
  h+=acts.length?`<div class="scroll"><table class="stack"><thead><tr><th>Actuación</th><th class="n">En el bus</th><th class="n">Acompañantes</th><th class="n">Plazas necesarias</th><th class="n">Contratadas</th><th class="n">Por sus medios</th><th></th></tr></thead><tbody>${acts.map(e=>{const D=datosAct(e.id),nec=D.bus.length+D.acBus,con=sumaReg('protocolo','autobuses',e.id,'plazas'),dc=docCierre('protocolo','bus-cierre',e.id);return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''}</span><br>${pillEstado(e)}${D.sinTr.length?`<br><span style="font-size:13px;color:var(--wa)">${D.sinTr.length} sin indicar cómo van</span>`:''}</td><td class="n">${D.bus.length}</td><td class="n">${D.acBus}</td><td class="n"><b>${nec}</b></td><td class="n">${con?`<span style="color:var(${con<nec?'--ko':'--ok'})">${con}</span>`:'<span class="mut">—</span>'}${con&&con<nec?`<br><span style="font-size:12px;color:var(--ko)">faltan ${nec-con}</span>`:''}</td><td class="n">${D.prop.length}</td><td style="white-space:nowrap"><button class="btn sm" data-act="lista-bus" data-id="${esc(e.id)}">Ver listas</button> ${dc?.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(dc.id)}">Excel al cierre</button>`:`<button class="btn sm" data-act="xls-bus" data-id="${esc(e.id)}">Excel</button>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay actuaciones con autobús próximas ni recientes.</p>';
  h+='</div>'+genLista('protocolo','autobuses',{titulo:'Autobuses contratados',mt:1,filtro:r=>r.d.auto!=='1'});
  if(regs('protocolo','logistica').some(r=>r.d.tipo!=='Alojamiento'))h+=genLista('protocolo','logistica',{titulo:'Documentos anteriores',mt:1,filtro:r=>r.d.tipo!=='Alojamiento'});
  return h}
 function vAlojamiento(){
  const acts=actsGestion(e=>ofrece(e)==='bus_aloj');
- let h=`<div class="pan"><h3>Alojamiento por actuación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">En directo con las respuestas. Los menores cuentan con su acompañante. Al cerrar la convocatoria se guarda aquí el Excel con la lista de quién se aloja (con una columna para asignar habitación).</p>`;
+ let h=`<div class="pan"><h3>Alojamiento por actuación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">En directo con las respuestas. Los menores cuentan con su acompañante (una sola vez si acompaña a varios hermanos, y nada si ya va como componente). Al cerrar la convocatoria se guarda aquí el Excel con la lista de quién se aloja (con una columna para asignar habitación).</p>`;
  h+=acts.length?`<div class="scroll"><table class="stack"><thead><tr><th>Actuación</th><th class="n">Necesitan</th><th class="n">Acompañantes</th><th class="n">Personas a alojar</th><th class="n">Reservadas</th><th class="n">No necesitan</th><th></th></tr></thead><tbody>${acts.map(e=>{const D=datosAct(e.id),nec=D.aloj.length+D.acAloj,res=sumaReg('protocolo','alojamiento',e.id,'plazas'),dc=docCierre('protocolo','aloj-cierre',e.id);return `<tr><td><b>${esc(e.titulo||'Actuación')}</b><br><span class="mut" style="font-size:13px">${esc(fCorta(e.fecha))}${e.lugar?' · '+esc(e.lugar):''}</span><br>${pillEstado(e)}${D.sinAl.length?`<br><span style="font-size:13px;color:var(--wa)">${D.sinAl.length} sin indicar</span>`:''}</td><td class="n">${D.aloj.length}</td><td class="n">${D.acAloj}</td><td class="n"><b>${nec}</b></td><td class="n">${res?`<span style="color:var(${res<nec?'--ko':'--ok'})">${res}</span>`:'<span class="mut">—</span>'}${res&&res<nec?`<br><span style="font-size:12px;color:var(--ko)">faltan ${nec-res}</span>`:''}</td><td class="n">${D.noAloj.length}</td><td style="white-space:nowrap"><button class="btn sm" data-act="lista-aloj" data-id="${esc(e.id)}">Ver lista</button> ${dc?.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(dc.id)}">Excel al cierre</button>`:`<button class="btn sm" data-act="xls-aloj" data-id="${esc(e.id)}">Excel</button>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">No hay actuaciones con alojamiento próximas ni recientes.</p>';
  h+='</div>'+genLista('protocolo','alojamiento',{titulo:'Alojamientos reservados',mt:1,filtro:r=>r.d.auto!=='1'});
  if(regs('protocolo','logistica').some(r=>r.d.tipo==='Alojamiento'))h+=genLista('protocolo','logistica',{titulo:'Documentos anteriores',mt:1,filtro:r=>r.d.tipo==='Alojamiento'});
  return h}
-function listaPersonas(t,us,D,extra){return `<h3 style="margin:16px 0 6px">${esc(t)} <span class="mut" style="font-weight:400">(${us.length})</span></h3>${us.length?`<table class="stack"><tbody>${us.map((u,i)=>{const r=D.R(u);return `<tr><td class="n" style="width:2em">${i+1}</td><td><div style="min-width:0"><b>${esc(nombre(u))}</b>${r.ac?`<br><span class="mut" style="font-size:13px">+ acompañante: ${esc(r.ac)}</span>`:''}</div></td><td>${esc(S.mi[u]?.voz||'')}</td>${extra?`<td>${extra(u)}</td>`:''}<td>${S.mi[u]?.telefono?`<a href="tel:${esc(S.mi[u].telefono.replace(/\s/g,''))}">${esc(S.mi[u].telefono)}</a>`:''}</td></tr>`}).join('')}</tbody></table>`:'<p class="mut">Nadie.</p>'}`}
+function listaPersonas(t,us,D,extra){const nt=us===D.bus?D.notaBus:us===D.aloj?D.notaAloj:null;return `<h3 style="margin:16px 0 6px">${esc(t)} <span class="mut" style="font-weight:400">(${us.length})</span></h3>${us.length?`<table class="stack"><tbody>${us.map((u,i)=>{const r=D.R(u);return `<tr><td class="n" style="width:2em">${i+1}</td><td><div style="min-width:0"><b>${esc(nombre(u))}</b>${r.ac?`<br><span class="mut" style="font-size:13px">+ acompañante: ${esc(r.ac)}${nt?.[u]?` <i>(${esc(nt[u])}; no suma plaza)</i>`:''}</span>`:''}</div></td><td>${esc(S.mi[u]?.voz||'')}</td>${extra?`<td>${extra(u)}</td>`:''}<td>${S.mi[u]?.telefono?`<a href="tel:${esc(S.mi[u].telefono.replace(/\s/g,''))}">${esc(S.mi[u].telefono)}</a>`:''}</td></tr>`}).join('')}</tbody></table>`:'<p class="mut">Nadie.</p>'}`}
 function marchaForm(id,rep,g){
  const m=S.marchas[id]||{titulo:'',compositor:'',repertorios:rep?[rep]:[],notas:''};
  modal(`<h2>${id?'Editar marcha':'Nueva marcha'}</h2><form class="f" id="marf" data-id="${esc(id||'')}"><div class="w"><label for="ma-t">Título</label><input type="text" id="ma-t" required value="${esc(m.titulo)}"></div><div class="w"><label for="ma-c">Compositor</label><input type="text" id="ma-c" value="${esc(m.compositor||'')}"></div><fieldset class="w" style="border:0;padding:0;margin:0"><legend style="margin-bottom:6px">Repertorios (una marcha puede estar en varios)</legend>${REP.map(r=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" name="ma-r" value="${r[0]}"${m.repertorios.includes(r[0])?' checked':''}> ${esc(r[1])}</label>`).join('')}</fieldset><div class="w"><label for="ma-g">Guion (PDF)${m.guionId?` · ahora: ${esc(m.guionNombre||'guion')}`:''}</label><input type="file" id="ma-g" accept="application/pdf,image/*"></div><div class="w"><label for="ma-n">Notas</label><textarea id="ma-n" rows="2">${esc(m.notas||'')}</textarea></div><div class="w acts"><button class="btn pri">Guardar</button>${id?`${m.guionId?`<button type="button" class="btn" data-act="mquitarg" data-id="${esc(id)}">Quitar guion</button>`:''}<button type="button" class="btn ko" data-act="mborrar" data-id="${esc(id)}">Eliminar marcha</button>`:''}</div></form>`);
@@ -1470,7 +1482,7 @@ function libroResumen(evId){
 function libroBus(evId){
  const D=datosAct(evId),e=D.e,R=D.R,wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
  const X=hojaXls(wb,'Autobuses',[['Nº',5],['Nombre y apellidos',32],['Voz',18],['Acompañante (menores)',28],['Teléfono',15],['Control',10]]);
- const persona=(i,u)=>{const x=R(u);X.fila([i+1,nombre(u),S.mi[u]?.voz||'',x.ac||'',tel(u),''],{border:true})};
+ const persona=(i,u)=>{const x=R(u),nt=D.notaBus[u];X.fila([i+1,nombre(u),S.mi[u]?.voz||'',x.ac?x.ac+(nt?' ('+nt+'; no suma plaza)':''):'',tel(u),''],{border:true})};
  const con=sumaReg('protocolo','autobuses',evId,'plazas'),nec=D.bus.length+D.acBus;
  X.cabAct(e,'Autobuses');
  X.dato('Componentes en el bus',D.bus.length);X.dato('Acompañantes en el bus',D.acBus);X.dato('Plazas necesarias',nec,{bold:true});
@@ -1483,7 +1495,7 @@ function libroBus(evId){
 function libroAloj(evId){
  const D=datosAct(evId),e=D.e,R=D.R,wb=new ExcelJS.Workbook();wb.creator='AM Cautivo';
  const X=hojaXls(wb,'Alojamiento',[['Nº',5],['Nombre y apellidos',32],['Voz',18],['Edad',7],['Acompañante (menores)',28],['Teléfono',15],['Habitación',12]]);
- const persona=(i,u)=>{const x=R(u);X.fila([i+1,nombre(u),S.mi[u]?.voz||'',edadEn(S.mi[u]?.nacimiento,e.fecha)??'',x.ac||'',tel(u),''],{border:true})};
+ const persona=(i,u)=>{const x=R(u),nt=D.notaAloj[u];X.fila([i+1,nombre(u),S.mi[u]?.voz||'',edadEn(S.mi[u]?.nacimiento,e.fecha)??'',x.ac?x.ac+(nt?' ('+nt+'; no suma plaza)':''):'',tel(u),''],{border:true})};
  const res=sumaReg('protocolo','alojamiento',evId,'plazas'),nec=D.aloj.length+D.acAloj;
  X.cabAct(e,'Alojamiento');
  X.dato('Necesitan alojamiento',D.aloj.length);X.dato('Acompañantes',D.acAloj);X.dato('Personas a alojar',nec,{bold:true});
