@@ -16,7 +16,7 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const URL_APP = 'https://amcautivotoledo.github.io/gestion-am-cautivo/';
 
 const HOJAS = {
-  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono'],
+  Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono', 'privacidad', 'imagen', 'imagenFecha'],
   Gestores: ['email', 'nota'],
   Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece', 'plazo', 'cerrada'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante', 'alojamiento'],
@@ -25,7 +25,8 @@ const HOJAS = {
   Config: ['clave', 'valor'],
   Formaciones: ['id', 'tipo', 'evento', 'config', 'asig', 'actualizado'],
   Marchas: ['id', 'titulo', 'compositor', 'repertorios', 'guionId', 'guionNombre', 'notas', 'actualizado'],
-  Registros: ['id', 'area', 'seccion', 'datos', 'fileId', 'fileNombre', 'fileTipo', 'creado', 'actualizado', 'autor']
+  Registros: ['id', 'area', 'seccion', 'datos', 'fileId', 'fileNombre', 'fileTipo', 'creado', 'actualizado', 'autor'],
+  Auditoria: ['fecha', 'usuario', 'accion', 'detalle']
 };
 /* Ámbitos de la junta y cargos titulares: el titular y los gestores modifican; el resto de la junta consulta. */
 const AREA_CARGOS = { direccion: ['Dirección Musical'], presidencia: ['Presidente', 'Vicepresidente'], secretaria: ['Secretario/RRSS'], tesoreria: ['Tesorero'], uniformidad: ['Uniformidad'], instrumentacion: ['Instrumentos'], comunicacion: ['Comunicación'], protocolo: ['Protocolo'] };
@@ -119,7 +120,9 @@ function doPost(e) {
     const lock = LockService.getScriptLock();
     if (fn.escribe) lock.waitLock(20000);
     try {
-      return json_({ ok: true, data: fn.run(req, yo) });
+      const res = fn.run(req, yo);
+      if (fn.audita) { try { auditar_(yo.email, req.action, detalleAuditoria_(req, yo)); } catch (e4) {} }
+      return json_({ ok: true, data: res });
     } finally {
       if (fn.escribe) lock.releaseLock();
     }
@@ -133,29 +136,29 @@ function doPost(e) {
 const ACCIONES = {
   cargar: { run: cargar_ },
   cerrarSesion: { run: cerrarSesion_ },
-  guardarFicha: { escribe: true, run: guardarFicha_ },
+  guardarFicha: { audita: true, escribe: true, run: guardarFicha_ },
   responder: { escribe: true, run: responderComo_ },
-  responderPor: { escribe: true, gestor: true, run: responderPor_ },
+  responderPor: { audita: true, escribe: true, gestor: true, run: responderPor_ },
   guardarEvento: { escribe: true, gestor: true, run: guardarEvento_ },
   cerrarEvento: { escribe: true, gestor: true, run: cerrarEvento_ },
   partituraArchivo: { run: partituraArchivo_ },
-  borrarEvento: { escribe: true, gestor: true, run: borrarEvento_ },
+  borrarEvento: { audita: true, escribe: true, gestor: true, run: borrarEvento_ },
   marcar: { escribe: true, gestor: true, run: marcar_ },
   subirPartitura: { escribe: true, gestor: true, run: subirPartitura_ },
   enviarListado: { gestor: true, run: enviarListadoAhora_ },
   borrarPartitura: { escribe: true, gestor: true, run: borrarPartitura_ },
   marcarNumeros: { escribe: true, gestor: true, run: marcarNumeros_ },
-  altas: { escribe: true, gestor: true, run: altas_ },
-  baja: { escribe: true, gestor: true, run: baja_ },
-  reabrirFicha: { escribe: true, gestor: true, run: reabrirFicha_ },
+  altas: { audita: true, escribe: true, gestor: true, run: altas_ },
+  baja: { audita: true, escribe: true, gestor: true, run: baja_ },
+  reabrirFicha: { audita: true, escribe: true, gestor: true, run: reabrirFicha_ },
   guardarTutor: { escribe: true, run: guardarTutor_ },
   guardarFormacion: { escribe: true, gestor: true, run: guardarFormacion_ },
   borrarFormacion: { escribe: true, gestor: true, run: borrarFormacion_ },
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
-  gestores: { escribe: true, gestor: true, run: gestores_ },
+  gestores: { audita: true, escribe: true, gestor: true, run: gestores_ },
   guardarRegistro: { escribe: true, run: guardarRegistro_ },
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
-  archivo: { run: archivo_ },
+  archivo: { audita: true, run: archivo_ },
   abrirSaldo: { escribe: true, gestor: true, run: abrirSaldo_ },
   guiaRecuperacion: { gestor: true, run: function () { return { html: guiaHtml_() }; } },
   copiaMensualAhora: { gestor: true, run: function () { copiaMensual_(); return estadoCopias_(); } },
@@ -166,9 +169,13 @@ const ACCIONES = {
   subirGuion: { escribe: true, run: subirGuion_ },
   quitarGuion: { escribe: true, run: quitarGuion_ },
   invitaciones: { gestor: true, run: invitaciones_ },
-  invitar: { escribe: true, gestor: true, run: invitar_ },
+  invitar: { audita: true, escribe: true, gestor: true, run: invitar_ },
   invitacionMuestra: { gestor: true, run: invitacionMuestra_ },
-  aceptarSolicitud: { escribe: true, run: aceptarSolicitud_ }
+  aceptarSolicitud: { audita: true, escribe: true, run: aceptarSolicitud_ },
+  privacidad: { audita: true, escribe: true, run: privacidad_ },
+  misDatos: { audita: true, run: misDatos_ },
+  cerrarSesiones: { audita: true, run: cerrarSesiones_ },
+  auditoria: { gestor: true, run: verAuditoria_ }
 };
 
 /* ------------------------------------------------------------------ */
@@ -230,6 +237,7 @@ function cargar_(req, yo) {
   let resp = filas_('Respuestas');
   let asis = filas_('Asistencia');
   let miembros = comps;
+  if (yo.ver && !accesoCompleto_(yo)) miembros = comps.map(function (c) { return recortarFicha_(c, yo); });
   if (!yo.ver) {
     partituras = partituras.filter(function (p) { return susVoces.some(function (v) { return vePartitura_(p.voz, v); }); });
     resp = resp.filter(function (r) { return personas.indexOf(r.email) >= 0; });
@@ -237,7 +245,8 @@ function cargar_(req, yo) {
     miembros = comps.filter(function (c) { return personas.indexOf(c.email) >= 0; });
   }
   return {
-    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, dirMusical: !!yo.dirMusical, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_() },
+    yo: { email: yo.email, gestor: yo.gestor, junta: yo.junta, dirMusical: !!yo.dirMusical, componente: yo.componente, tutelados: yo.tutelados || [], propietario: yo.email === propietario_(), completo: accesoCompleto_(yo) },
+    privVer: PRIV_VER,
     cfg: cfg,
     miembros: miembros,
     gestores: yo.ver ? listaGestores_(comps) : [],
@@ -250,7 +259,7 @@ function cargar_(req, yo) {
     // Para el libro de partituras: qué obra va en cada repertorio (solo títulos), para todos
     repertorio: marchas_().map(function (m) { return { titulo: m.titulo, repertorios: m.repertorios }; }),
     registros: yo.ver ? registros_() : [],
-    solicitudes: yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
+    solicitudes: yo.ver && !accesoCompleto_(yo) ? { hoja: '', cabecera: [], filas: [], restringido: true } : yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
     copias: yo.gestor ? estadoCopias_() : null
   };
@@ -535,7 +544,7 @@ function marcarNumeros_(req) {
 }
 
 /* Columnas añadidas después de crear la hoja: se crean solas, vacías. */
-const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento'] };
+const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento'], Componentes: ['privacidad', 'imagen', 'imagenFecha'] };
 function asegurarNuevas_() {
   Object.keys(COLUMNAS_NUEVAS).forEach(function (n) {
     const sh = SpreadsheetApp.getActive().getSheetByName(n);
@@ -614,8 +623,14 @@ function altas_(req) {
 }
 
 function baja_(req) {
-  const email = String(req.email).toLowerCase();
+  const email = String(req.email || '').trim().toLowerCase();
+  if (!email) throw new Error('Falta el componente');
+  if (email === propietario_()) throw new Error('La cuenta de la agrupación no se puede dar de baja');
   borrar_('Componentes', function (r) { return r.email === email; });
+  borrar_('Gestores', function (r) { return r.email === email; });
+  seudonimizar_(email);
+  cerrarSesionesDe_(email);
+  try { PropertiesService.getScriptProperties().deleteProperty('inv_' + email); } catch (e) {}
   return true;
 }
 
@@ -853,7 +868,7 @@ function pdfListado_(e, si, no, pe, resp, nombre, nombreArchivo) {
         }
         const r = resp[c.email] || {};
         const f = [String(i + 1), nombre(c), c.voz || '—'];
-        if (conMotivo) f.push((r.motivoTipo || '') + (r.motivo ? ': ' + r.motivo : '') || ' ');
+        if (conMotivo) f.push(r.motivoTipo || ' '); // solo el tipo de motivo: el detalle (puede contener datos de salud) no sale por correo
         filas.push(f); colores.push(colorFila);
       });
       const t = body.appendTable(filas);
@@ -969,6 +984,8 @@ function limpiezaDiaria_() {
   if (props.getProperty('limpieza') === hoy) return;
   props.setProperty('limpieza', hoy);
   const todas = props.getProperties(), ahora = Date.now();
+  try { asegurarNuevas_(); asegurarHoja_('Auditoria'); } catch (e) {}
+  try { conservacion_(); } catch (e) { try { anotarError_('conservacion', String(e)); } catch (e2) {} }
   Object.keys(todas).forEach(function (k) {
     try {
       if (k.indexOf('ses_') === 0 && JSON.parse(todas[k]).x < ahora) props.deleteProperty(k);
@@ -1765,3 +1782,151 @@ function guiaHtml_() {
   '<p style="color:#888;margin-top:30px">Agrupación Musical Cautivo - Toledo · #SuenaLaImperial</p></body></html>';
 }
 function guiaRecuperacion() { DriveApp.createFile(guiaPdf_()); Logger.log('Guía creada en Mi unidad'); }
+
+/* ------------------------------------------------------------------ */
+/* Protección de datos (RGPD y LOPDGDD)                                 */
+/* ------------------------------------------------------------------ */
+/* Versión del aviso de privacidad. Si se cambia privacidad.html de forma importante,
+   sube esta versión: la app volverá a pedir a cada componente que lo lea y acepte. */
+const PRIV_VER = '2026-12';
+const AUDITORIA_DIAS = 365;        // el registro de actividad se guarda un año
+const MOTIVO_DIAS = 365;           // el detalle escrito de las ausencias se borra al año del evento
+
+/* Cargos que ven la ficha completa de todo el personal (además de los gestores). */
+const CARGOS_COMPLETO = ['Presidente', 'Vicepresidente', 'Secretario/RRSS'];
+/* Datos de la ficha que ve el resto de la junta: lo básico y lo que necesita su cargo. */
+const FICHA_BASICA = ['email', 'nombre', 'apellidos', 'voz', 'cargo', 'ingreso', 'alta', 'actualizado', 'fichaCompleta', 'tutor', 'tutorNombre', 'imagen'];
+const FICHA_CARGO = {
+  'Uniformidad': ['chaqueta', 'talla', 'mantolin'],
+  'Instrumentos': ['instrumento', 'nserie', 'cornetaPistones', 'seriePistones'],
+  'Protocolo': ['nacimiento', 'telefono', 'tutorTelefono'] // viajes y alojamiento: edad y contacto
+};
+function accesoCompleto_(yo) { return !!yo.gestor || CARGOS_COMPLETO.indexOf(yo.cargo) >= 0; }
+
+function recortarFicha_(c, yo) {
+  const ver = FICHA_BASICA.concat(FICHA_CARGO[yo.cargo] || []);
+  const o = {};
+  Object.keys(c).forEach(function (k) { o[k] = ver.indexOf(k) >= 0 ? c[k] : ''; });
+  o._faltan = faltanEnFicha_(c); // para que la junta sepa si la ficha está completa sin ver los datos
+  o._recortada = '1';
+  return o;
+}
+
+/* Aviso de privacidad leído y consentimiento para el uso de la imagen (revocable). */
+function privacidad_(req, yo) {
+  const email = String(req.email || yo.email).trim().toLowerCase();
+  if (email !== yo.email && (yo.tutelados || []).indexOf(email) < 0) throw new Error('Solo puedes hacerlo por ti o por las personas a tu cargo');
+  if (!filas_('Componentes').some(function (c) { return c.email === email; })) throw new Error('No estás dado de alta');
+  asegurarNuevas_();
+  const fila = { email: email };
+  if (req.aceptar) fila.privacidad = PRIV_VER + ' · ' + ahora_() + ' · ' + yo.email;
+  if (req.imagen === 'si' || req.imagen === 'no') { fila.imagen = req.imagen; fila.imagenFecha = ahora_() + ' · ' + yo.email; }
+  if (!fila.privacidad && !fila.imagen) throw new Error('No hay nada que guardar');
+  upsert_('Componentes', ['email'], fila);
+  return true;
+}
+
+/* Derecho de acceso y portabilidad: todos los datos de la persona (y de sus menores) en JSON. */
+function misDatos_(req, yo) {
+  const personas = [yo.email].concat(yo.tutelados || []);
+  const fichas = filas_('Componentes').filter(function (c) { return personas.indexOf(c.email) >= 0; });
+  return {
+    generado: ahora_(),
+    responsable: 'Agrupación Musical Cautivo (Toledo) · ' + propietario_(),
+    fichas: fichas,
+    respuestas: filas_('Respuestas').filter(function (r) { return personas.indexOf(r.email) >= 0; }),
+    asistencia: filas_('Asistencia').filter(function (a) { return personas.indexOf(a.email) >= 0; }),
+    gestor: yo.gestor,
+    aviso: 'Si algún dato no es correcto o quieres ejercer otro derecho (supresión, oposición, limitación), escribe a ' + propietario_() + '.'
+  };
+}
+
+/* Cierra todas las sesiones con código de una persona (por ejemplo, si pierde el móvil). */
+function cerrarSesionesDe_(email) {
+  const props = PropertiesService.getScriptProperties(), todas = props.getProperties();
+  let n = 0;
+  Object.keys(todas).forEach(function (k) {
+    if (k.indexOf('ses_') !== 0) return;
+    try { if (JSON.parse(todas[k]).e === email) { props.deleteProperty(k); n++; } } catch (e) {}
+  });
+  return n;
+}
+function cerrarSesiones_(req, yo) { return { cerradas: cerrarSesionesDe_(yo.email) }; }
+
+/* Al dar de baja: el historial de respuestas y asistencia se queda sin nombre ni correo
+   (cuenta para las estadísticas, pero ya no identifica a la persona) y sin motivos escritos. */
+function seudonimizar_(email) {
+  const alias = 'baja-' + hash_(email + '|' + Date.now()).slice(0, 8);
+  ['Respuestas', 'Asistencia'].forEach(function (n) {
+    const sh = hoja_(n), cab = cabecera_(sh), last = sh.getLastRow();
+    if (last < 2) return;
+    const ie = cab.indexOf('email');
+    if (ie < 0) return;
+    const rango = sh.getRange(2, 1, last - 1, cab.length), datos = rango.getDisplayValues();
+    let cambia = false;
+    datos.forEach(function (r) {
+      if (String(r[ie]).trim().toLowerCase() !== email) return;
+      cambia = true;
+      r[ie] = alias;
+      cab.forEach(function (k, j) {
+        if (k === 'componente') r[j] = 'Antiguo componente';
+        if (k === 'motivo' || k === 'acompanante' || k === 'marcadoPor') r[j] = '';
+      });
+    });
+    if (cambia) rango.setNumberFormat('@').setValues(datos);
+  });
+}
+
+/* Conservación (una vez al día): borra el detalle escrito de las ausencias de hace más de un año
+   y el registro de actividad de más de un año. */
+function conservacion_() {
+  const limite = Utilities.formatDate(new Date(Date.now() - MOTIVO_DIAS * 864e5), 'Europe/Madrid', 'yyyy-MM-dd');
+  const fechaEv = {};
+  filas_('Eventos').forEach(function (e) { fechaEv[e.id] = e.fecha; });
+  const sh = hoja_('Respuestas'), cab = cabecera_(sh), last = sh.getLastRow();
+  const im = cab.indexOf('motivo'), iev = cab.indexOf('eventoId'), itx = cab.indexOf('evento');
+  if (last > 1 && im >= 0) {
+    const rango = sh.getRange(2, im + 1, last - 1, 1), mot = rango.getDisplayValues();
+    const ids = iev >= 0 ? sh.getRange(2, iev + 1, last - 1, 1).getDisplayValues() : [];
+    const txs = itx >= 0 ? sh.getRange(2, itx + 1, last - 1, 1).getDisplayValues() : [];
+    let cambia = false;
+    mot.forEach(function (r, i) {
+      if (!r[0]) return;
+      const f = fechaEv[(ids[i] || [])[0]] || String((txs[i] || [''])[0]).slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(f) && f < limite) { r[0] = ''; cambia = true; }
+    });
+    if (cambia) rango.setNumberFormat('@').setValues(mot);
+  }
+  const sa = SpreadsheetApp.getActive().getSheetByName('Auditoria');
+  if (sa && sa.getLastRow() > 1) {
+    const lim = Utilities.formatDate(new Date(Date.now() - AUDITORIA_DIAS * 864e5), 'Europe/Madrid', 'yyyy-MM-dd');
+    const f = sa.getRange(2, 1, sa.getLastRow() - 1, 1).getDisplayValues();
+    let n = 0; while (n < f.length && f[n][0] && f[n][0].slice(0, 10) < lim) n++;
+    if (n) sa.deleteRows(2, n);
+  }
+}
+
+/* Registro de actividad: quién ha consultado o cambiado datos personales de otras personas. */
+function auditar_(usuario, accion, detalle) {
+  asegurarHoja_('Auditoria');
+  const sh = SpreadsheetApp.getActive().getSheetByName('Auditoria');
+  sh.appendRow([ahora_(), usuario, accion, String(detalle || '').slice(0, 300)]);
+}
+function detalleAuditoria_(req, yo) {
+  const a = req.action;
+  if (a === 'guardarFicha') { const e = String(req.email || yo.email).toLowerCase(); return e === yo.email ? '' : 'ficha de ' + e; }
+  if (a === 'altas') return 'altas: ' + (req.emails || []).concat(req.nombres || []).join(', ');
+  if (a === 'gestores') return (req.quitar ? 'quita gestor ' : 'añade gestor ') + req.email;
+  if (a === 'privacidad') return (String(req.email || yo.email).toLowerCase() !== yo.email ? 'por ' + req.email + ' · ' : '') + (req.aceptar ? 'acepta aviso ' + PRIV_VER : '') + (req.imagen ? ' · imagen: ' + req.imagen : '');
+  if (a === 'archivo' || a === 'borrarEvento') return 'id ' + (req.id || '');
+  if (a === 'responderPor') return 'respuesta de ' + req.email + ' a ' + req.eventoId;
+  if (a === 'invitar') return req.email ? 'a ' + req.email : 'invitaciones pendientes';
+  if (a === 'aceptarSolicitud') return 'solicitud ' + (req.ref || '');
+  return req.email ? String(req.email) : '';
+}
+function verAuditoria_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName('Auditoria');
+  if (!sh || sh.getLastRow() < 2) return [];
+  const n = Math.min(300, sh.getLastRow() - 1);
+  return sh.getRange(sh.getLastRow() - n + 1, 1, n, 4).getDisplayValues().reverse();
+}
