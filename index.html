@@ -189,6 +189,13 @@ dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;color:var(--ice)}
 .bkp{grid-column:1/-1;font-size:13px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ice);color:var(--bg);padding:11px 20px;border-radius:8px;font-weight:600;z-index:30;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw}
 .toast.on{opacity:1}
+.espera{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(13,14,16,.62);opacity:0;visibility:hidden;transition:opacity .18s,visibility 0s .18s;cursor:progress}
+.espera.on{opacity:1;visibility:visible;transition:opacity .18s}
+.espera .caja{display:flex;flex-direction:column;align-items:center;gap:14px;background:var(--pan);border:1px solid var(--line);border-radius:14px;padding:26px 30px;min-width:230px;max-width:88vw;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.5)}
+.espera .rueda{width:46px;height:46px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--ice);border-right-color:var(--mut);animation:girar .8s linear infinite}
+.espera b{font-size:16px;color:var(--ice)}
+.espera span{font-size:13px;color:var(--mut)}
+@keyframes girar{to{transform:rotate(360deg)}}
 .empty{padding:30px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:12px}
 .empty h3{margin-bottom:6px}
 .inst{display:flex;align-items:center;gap:12px;position:relative}
@@ -220,7 +227,7 @@ dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;color:var(--ice)}
 .login p{margin:0 0 22px}
 #gbtn{display:flex;justify-content:center;min-height:44px}
 #gbtn,#gbtn iframe{color-scheme:light}
-@media (prefers-reduced-motion:reduce){.toast,.btn{transition:none}}
+@media (prefers-reduced-motion:reduce){.toast,.btn{transition:none}.espera .rueda{animation-duration:2.4s}}
 @media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){
  .who{display:none}
@@ -281,6 +288,7 @@ tfoot td{border-top:2px solid #272A30}
 <main id="main"><p class="mut">Cargando…</p></main>
 <div class="ov" id="ov" role="dialog" aria-modal="true"><div class="dlg" id="dlg"></div></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="espera" id="espera" role="status" aria-live="polite"><div class="caja"><div class="rueda" aria-hidden="true"></div><b id="esperaT">Actualizando datos…</b><span>Espere, por favor</span></div></div>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -379,7 +387,18 @@ const vozOrd=v=>{if(v===TODAS)return -2;if(v===GPERC)return VOCES_DEF.indexOf(PE
 const kb=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),Math.min(12000,3200+String(t).length*45))}
 const errMsg=e=>e?.code==='solo_gestores'?'Solo la junta puede hacer esto.':e?.code==='sin_acceso'?'Tu correo no está dado de alta.':e?.code==='token'?'Tu sesión ha caducado. Vuelve a entrar.':e?.msg?String(e.msg).replace(/^Error:\s*/,''):'No se pudo guardar. Comprueba la conexión.';
-async function api(action,data={}){
+// Indicador «Actualizando datos… espere»: sale cuando una petición al servidor la provoca un botón (o sigue a otra ya en marcha).
+const ESP={n:0,clic:0,t:null,o:null,msg:''};
+const ESP_NO=new Set(['marcar','partituraArchivo']);
+document.addEventListener('click',e=>{if(e.target.closest('button,.btn,a,[data-a],input[type=submit]'))ESP.clic=Date.now()},true);
+document.addEventListener('submit',()=>{ESP.clic=Date.now()},true);
+const espMsg=a=>/^subir/.test(a)?'Subiendo archivos…':/^(borrar|quitar|baja)/.test(a)?'Borrando…':/^(guardar|responder|altas|aceptar|cambiar|cerrar|abrir|reabrir|marcarNumeros|gestores|privacidad)/.test(a)?'Guardando cambios…':/^(enviar|invitar|invitacion)/.test(a)?'Enviando…':'Actualizando datos…';
+function esperaOn(msg){ESP.n++;clearTimeout(ESP.o);if(msg)ESP.msg=msg;$('#esperaT').textContent=ESP.msg||'Actualizando datos…';if(!ESP.t&&!$('#espera').classList.contains('on'))ESP.t=setTimeout(()=>{ESP.t=null;if(ESP.n>0)$('#espera').classList.add('on')},250)}
+function esperaOff(){ESP.n=Math.max(0,ESP.n-1);if(ESP.n)return;clearTimeout(ESP.t);ESP.t=null;clearTimeout(ESP.o);ESP.o=setTimeout(()=>{if(!ESP.n){$('#espera').classList.remove('on');ESP.msg=''}},200)}
+async function ocupado(msg,fn){esperaOn(msg);try{return await fn()}finally{esperaOff()}}
+function conEspera(action,p){if(ESP_NO.has(action)||!(ESP.n>0||Date.now()-ESP.clic<1500))return p;esperaOn(ESP.n>0?'':espMsg(action));return p.finally(esperaOff)}
+function api(action,data={}){return conEspera(action,api0(action,data))}
+async function api0(action,data={}){
  if(!token)throw {code:'token'};
  let j;
  let txt='';
@@ -1567,9 +1586,8 @@ async function cerrarConv(evId,soloDocs){const e=S.ev[evId];if(!e||e.tipo!=='act
  const dest=['Secretaría (asistencia y resumen)',...(o!=='nada'?['Protocolo → Autobuses']:[]),...(o==='bus_aloj'?['Protocolo → Alojamiento']:[])].join(', ');
  if(!soloDocs&&!await ask(`¿Cerrar la convocatoria de «${e.titulo||'Actuación'}»?`,'Cerrar convocatoria',`Ya nadie podrá responder (la junta sí puede corregir respuestas). Se guardarán los documentos en ${dest}. Se puede reabrir.`))return;
  try{await cargarExcelJS()}catch{toast('No se pudo cargar el generador de Excel. Comprueba la conexión.');return}
- toast(soloDocs?'Actualizando los documentos…':'Cerrando la convocatoria…');
- try{if(!soloDocs){const r=await qApi('cerrarEvento',{id:evId,cerrar:true});e.cerrada=r.cerrada}
-  await volcarCierre(evId);close();render(true);toast(soloDocs?'Documentos actualizados':'Convocatoria cerrada. Documentos guardados en '+dest)}
+ try{await ocupado(soloDocs?'Actualizando los documentos…':'Cerrando la convocatoria…',async()=>{if(!soloDocs){const r=await qApi('cerrarEvento',{id:evId,cerrar:true});e.cerrada=r.cerrada}
+  await volcarCierre(evId)});close();render(true);toast(soloDocs?'Documentos actualizados':'Convocatoria cerrada. Documentos guardados en '+dest)}
  catch(err){toast(errMsg(err));render(true)}}
 /* ---------- events ---------- */
 document.addEventListener('click',async ev=>{
@@ -1827,7 +1845,8 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js',{update
 
 /* ---------- acceso con Google ---------- */
 const esSesion=t=>/^amc_/.test(t||''); // sesión de código por correo
-async function apiPub(action,data){let j;try{const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...data})});j=JSON.parse(await r.text())}catch{throw {msg:'No se pudo conectar. Comprueba tu conexión.'}}if(!j.ok)throw {msg:String(j.detalle||'Error').replace(/^Error:\s*/,'')};return j.data}
+function apiPub(action,data){return conEspera(action,apiPub0(action,data))}
+async function apiPub0(action,data){let j;try{const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,...data})});j=JSON.parse(await r.text())}catch{throw {msg:'No se pudo conectar. Comprueba tu conexión.'}}if(!j.ok)throw {msg:String(j.detalle||'Error').replace(/^Error:\s*/,'')};return j.data}
 let otpEmail='';
 const jwtExp=t=>{try{return JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).exp*1000}catch{return 0}};
 function guardarToken(t){token=t;try{localStorage.setItem('amc_tk',t)}catch{}}
