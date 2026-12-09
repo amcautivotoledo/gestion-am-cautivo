@@ -111,6 +111,7 @@ function doPost(e) {
     if (req.action === 'pedirCodigo') return json_({ ok: true, data: pedirCodigo_(req) });
     if (req.action === 'verificarCodigo') return json_({ ok: true, data: verificarCodigo_(req) });
     const email = String(req.token || '').indexOf('amc_') === 0 ? verificarSesion_(req.token) : verificar_(req.token);
+    MEMO_ = {};   // lecturas repetidas de la misma pestaña en esta petición: se leen una sola vez
     let yo = quienSoy_(email);
     if (!yo.acceso || !email) return json_({ ok: false, error: 'sin_acceso' });
     // Junta y gestores: hasta aceptar el compromiso de confidencialidad, solo ven lo suyo (como un componente)
@@ -122,7 +123,8 @@ function doPost(e) {
     const fn = ACCIONES[req.action];
     if (!fn) return json_({ ok: false, error: 'accion_desconocida' });
     if (fn.gestor && !yo.gestor) return json_({ ok: false, error: 'solo_gestores' });
-    try { vigilarActivador_(); } catch (e5) { try { anotarError_('vigilarActivador', String(e5)); } catch (e6) {} }
+    try { if (vigilarActivador_() && MEMO_) MEMO_ = {}; } catch (e5) { try { anotarError_('vigilarActivador', String(e5)); } catch (e6) {} }
+    if (req.action !== 'cargar') MEMO_ = null;   // las acciones que escriben leen siempre la hoja al momento
     const lock = LockService.getScriptLock();
     if (fn.escribe) lock.waitLock(20000);
     try {
@@ -140,7 +142,12 @@ function doPost(e) {
 }
 
 const ACCIONES = {
-  cargar: { run: cargar_ },
+  cargar: { run: function (req, yo) {
+    const d = cargar_(req, yo);
+    // Entrada con Google: se cambia el pase de Google (dura 1 hora) por una sesión de la app
+    if (req.nuevaSesion && String(req.token || '').indexOf('amc_') !== 0) { try { d.sesion = crearSesion_(yo.email); } catch (e) {} }
+    return d;
+  } },
   cerrarSesion: { run: cerrarSesion_ },
   guardarFicha: { audita: true, escribe: true, run: guardarFicha_ },
   responder: { escribe: true, run: responderComo_ },
@@ -647,6 +654,7 @@ function asignarIdsSinCorreo_() {
       if (!celda.getDisplayValue()) celda.setNumberFormat('@').setValue('sin-correo-' + Utilities.getUuid().slice(0, 8));
     });
   } finally { lock.releaseLock(); }
+  if (MEMO_) delete MEMO_['Componentes'];
 }
 
 /* Un componente responde por sí mismo; un tutor, por cada persona a su cargo («para»). */
@@ -730,7 +738,17 @@ function cabecera_(sh) {
   return nc ? sh.getRange(1, 1, 1, nc).getDisplayValues()[0].map(function (k) { return String(k).trim(); }) : [];
 }
 
+/* Memoria de lecturas de una sola petición (solo identidad y «cargar», que no escriben).
+   Devuelve copias para que nadie modifique lo guardado. */
+let MEMO_ = null;
 function filas_(n) {
+  if (MEMO_) {
+    if (!MEMO_[n]) MEMO_[n] = filasHoja_(n);
+    return MEMO_[n].map(function (o) { return Object.assign({}, o); });
+  }
+  return filasHoja_(n);
+}
+function filasHoja_(n) {
   const sh = hoja_(n), cab = cabecera_(sh), last = sh.getLastRow();
   if (last < 2 || !cab.length) return [];
   return sh.getRange(2, 1, last - 1, cab.length).getDisplayValues()
@@ -854,12 +872,13 @@ function listadosPendientes_() {
    lo vuelve a crear, y si lleva más de 12 min sin funcionar envía aquí los listados pendientes. */
 function vigilarActivador_() {
   const cache = CacheService.getScriptCache();
-  if (cache.get('vigila')) return;
+  if (cache.get('vigila')) return false;
   cache.put('vigila', '1', 600);
   const hay = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; });
   if (!hay) { activadorListados_(); anotarError_('activador', 'Faltaba el activador de 5 minutos: se ha vuelto a crear.'); }
   const lat = Date.parse(PropertiesService.getScriptProperties().getProperty('latido') || '');
   if (!lat || Date.now() - lat > 12 * 60000) listadosPendientes_();
+  return true;   // ha podido escribir: quien llama descarta lo leído antes
 }
 
 /* Para la app: cuándo funcionó el activador por última vez y qué listados se han enviado solos. */
@@ -1066,9 +1085,15 @@ function verificarCodigo_(req) {
   }
   cache.remove(k);
   if (!quienSoy_(email).acceso) throw new Error('Este correo no está dado de alta.');
+  return { token: crearSesion_(email), email: email };
+}
+
+/* Sesión propia de la app (90 días sin uso). La usan la entrada con código y, desde el 09/12/2026,
+   también la de Google: así no hay que volver a pasar por Google cada hora al abrir la app. */
+function crearSesion_(email) {
   const tok = 'amc_' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
   PropertiesService.getScriptProperties().setProperty('ses_' + hash_(tok), JSON.stringify({ e: email, x: Date.now() + SESION_DIAS * 864e5 }));
-  return { token: tok, email: email };
+  return tok;
 }
 
 /* Valida una sesión de código y la renueva (como mucho una vez al día). */
@@ -1714,7 +1739,11 @@ function hoyMadrid_() { return Utilities.formatDate(new Date(), 'Europe/Madrid',
 function horaMadrid_() { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'HH:mm'); }
 
 function subcarpeta_(padre, nombre) { const it = padre.getFoldersByName(nombre); return it.hasNext() ? it.next() : padre.createFolder(nombre); }
-function carpetaCopias_() { const it = DriveApp.getFoldersByName(CARPETA_COPIAS); return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_COPIAS); }
+function carpetaCopias_() {
+  const it = DriveApp.getFoldersByName(CARPETA_COPIAS), f = it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_COPIAS);
+  try { PropertiesService.getScriptProperties().setProperty('bk_url', f.getUrl()); } catch (e) {}
+  return f;
+}
 
 function tareasNocturnas_() {
   const props = PropertiesService.getScriptProperties(), hoy = hoyMadrid_(), h = horaMadrid_();
@@ -1861,7 +1890,8 @@ function comprobacion_(manual) {
 
 function estadoCopias_() {
   const props = PropertiesService.getScriptProperties(), j = function (k) { try { return JSON.parse(props.getProperty(k) || 'null'); } catch (e) { return null; } };
-  let url = ''; try { const it = DriveApp.getFoldersByName(CARPETA_COPIAS); if (it.hasNext()) url = it.next().getUrl(); } catch (e) {}
+  let url = props.getProperty('bk_url') || '';
+  if (!url) { try { const it = DriveApp.getFoldersByName(CARPETA_COPIAS); if (it.hasNext()) { url = it.next().getUrl(); props.setProperty('bk_url', url); } } catch (e) {} }
   return { mensual: j('mes_ultima'), mensualA: COPIA_MENSUAL_A, ultima: j('bk_ultima'), error: j('bk_error'), comprobacion: j('chk_ultima'), archivosPendientes: props.getProperty('bk_pend') === '1', archivosOk: props.getProperty('bk_arch_ok') || '', carpeta: url };
 }
 

@@ -402,8 +402,11 @@ async function api0(action,data={}){
  if(!token)throw {code:'token'};
  let j;
  let txt='';
- try{const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token,action,...data})});txt=await r.text()}
+ // «cargar» no se queda colgado para siempre: a los 30 s se corta y se vuelve a intentar
+ const ac=action==='cargar'&&window.AbortController?new AbortController():null,tm=ac&&setTimeout(()=>ac.abort(),30000);
+ try{const r=await fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token,action,...data}),signal:ac?.signal});txt=await r.text()}
  catch(e){throw {code:'red'}}
+ finally{if(tm)clearTimeout(tm)}
  try{j=JSON.parse(txt)}
  catch(e){const t=txt.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ');throw {code:'html',msg:/autoriz|authoriz|permis/i.test(t)?'El servidor necesita autorización de Google para esta acción. En Apps Script ejecuta «probarCorreo», acepta los permisos y vuelve a probar.':'El servidor respondió con un error: '+t.slice(0,160)}}
  if(!j.ok){if(j.error==='token')relogin();throw {code:j.error,msg:j.detalle}}
@@ -415,9 +418,24 @@ function enviar(action,data,ok){
  return p.then(r=>{if(ok)toast(ok);return r},e=>{toast(errMsg(e));cargar();throw e});
 }
 async function cargar(){
- if(S.cargando||!token)return;S.cargando=true;
- try{aplicar(await api('cargar'))}
- catch(e){if(e.code==='sin_acceso')sinAcceso();else if(e.code!=='token')toast('No se pudieron cargar los datos. Reintentando…')}
+ if(S.cargando||!token)return;S.cargando=true;clearTimeout(cargar.re);
+ try{
+  // Si se entró con Google, se pide a la vez una sesión de la app (90 días) para no depender de Google cada hora
+  const d=await api('cargar',esSesion(token)?{}:{nuevaSesion:1});
+  if(d&&d.sesion)guardarToken(d.sesion);
+  cargar.n=0;aplicar(d);
+ }
+ catch(e){
+  if(e.code==='sin_acceso')sinAcceso();
+  else if(e.code!=='token'){
+   if(S.loaded)toast('No se pudieron cargar los datos. Reintentando…');
+   else{ // primera carga: no dejar la pantalla «Cargando…» para siempre
+    const n=cargar.n=(cargar.n||0)+1,seg=Math.min(30,2**n);
+    $('#main').innerHTML=`<div class="empty"><h3>No se ha podido conectar</h3><p class="mut">${e.code==='red'?'Puede que la conexión vaya lenta o que el servidor de Google esté tardando.':esc(errMsg(e))} Se vuelve a intentar sola en ${seg} s.</p><p><button class="btn pri" data-act="reintentar">Reintentar ahora</button></p></div>`;
+    cargar.re=setTimeout(cargar,seg*1000);
+   }
+  }
+ }
  finally{S.cargando=false}
 }
 function aplicar(d){
@@ -1700,6 +1718,7 @@ document.addEventListener('click',async ev=>{
  if(a==='bk-mes'){if(!await ask('¿Enviar ahora la copia completa en Excel a '+(S.copias?.mensualA||'')+'?','Enviar'))return;b.disabled=true;b.textContent='Enviando…';enviar('copiaMensualAhora',{},'Copia enviada').then(c=>{S.copias=c;render(true)}).catch(()=>{});return}
  if(a==='bk-comp'){b.disabled=true;b.textContent='Comprobando…';enviar('comprobarAhora',{}).then(c=>{S.copias=c;toast(c.comprobacion?.ok?'Todo correcto':'Se han encontrado problemas');render(true)}).catch(()=>{});return}
  if(a==='inv-recargar'){S.inv=null;render(true);return}
+ if(a==='reintentar'){$('#main').innerHTML='<p class="mut">Cargando la agrupación…</p>';cargar();return}
  if(a==='inv-ver'){b.disabled=true;api('invitacionMuestra',{email:b.dataset.u||''}).then(m=>{modal(`<h2 style="margin-bottom:4px">${esc(m.asunto)}</h2><p class="mut" style="margin:0 0 10px">${b.dataset.u?'Así le llegará a '+esc(b.dataset.u):'Así le llega a cada componente (con su nombre y su correo).'}</p><iframe title="Vista previa del correo" style="width:100%;height:60vh;border:0;border-radius:8px;background:#fff" srcdoc="${esc(m.html)}"></iframe>`)}).catch(e=>toast(errMsg(e))).finally(()=>{b.disabled=false});return}
  if(a==='inv-prueba'){enviar('invitacionMuestra',{enviar:true},'Te hemos enviado una prueba a '+S.uid).catch(()=>{});return}
  if(a==='inv-todas'){const n=(S.inv?.lista||[]).filter(r=>!r.acceso&&!['enviada','rebotada','error','cola'].includes(r.inv?.e||'')).length;if(!await ask(`¿Enviar la invitación a ${n} persona${n===1?'':'s'} que todavía no ${n===1?'ha':'han'} entrado?`,'Enviar'))return;b.disabled=true;b.textContent='Enviando…';enviar('invitar',{}).then(r=>{S.inv={...S.inv,lista:r.lista,cuota:r.cuota,cola:r.enCola};toast(`Enviadas: ${r.enviados}${r.errores?` · Con error: ${r.errores}`:''}${r.enCola?` · En cola: ${r.enCola}`:''}`);render(true)}).catch(()=>{});return}
@@ -1866,16 +1885,25 @@ function sinAcceso(){
  pantallaLogin(`La cuenta ${em||otpEmail||'con la que has entrado'} no está dada de alta. Pide a la junta que te den de alta con ese correo, o entra con otra cuenta.`);
 }
 function salir(){if(esSesion(token)){const t=token;fetch(CFG.API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:t,action:'cerrarSesion'})}).catch(()=>{})}token=null;try{localStorage.removeItem('amc_tk');google.accounts.id.disableAutoSelect()}catch{};S.mi={};S.ev={};S.part={};pantallaLogin()}
+const configurada=()=>!(!CFG.CLIENT_ID||/PEGA/.test(CFG.CLIENT_ID)||!CFG.API_URL||/PEGA/.test(CFG.API_URL));
+// Con una sesión guardada se empieza a cargar AL MOMENTO, sin esperar a que llegue la librería de Google
+function arrancar(){
+ if(!configurada()){$('#main').innerHTML='<div class="empty"><h3>Falta configurar la app</h3><p>Rellena CLIENT_ID y API_URL en el archivo config.js (ver README).</p></div>';return false}
+ let t=null;try{t=localStorage.getItem('amc_tk')}catch{}
+ if(t&&(esSesion(t)||jwtExp(t)>Date.now()+60000)){token=t;$('#main').innerHTML='<p class="mut">Cargando la agrupación…</p>';cargar();return true}
+ return false;
+}
+const yaDentro=arrancar();
 function iniciar(){
- if(!CFG.CLIENT_ID||/PEGA/.test(CFG.CLIENT_ID)||!CFG.API_URL||/PEGA/.test(CFG.API_URL)){$('#main').innerHTML='<div class="empty"><h3>Falta configurar la app</h3><p>Rellena CLIENT_ID y API_URL en el archivo config.js (ver README).</p></div>';return}
+ if(!configurada())return;
  const g=window.google?.accounts?.id;
  if(g)g.initialize({client_id:CFG.CLIENT_ID,callback:r=>{guardarToken(r.credential);$('#main').innerHTML='<p class="mut">Cargando la agrupación…</p>';cargar()},auto_select:true,cancel_on_tap_outside:false,use_fedcm_for_prompt:true});
- let t=null;try{t=localStorage.getItem('amc_tk')}catch{}
- if(t&&(esSesion(t)||jwtExp(t)>Date.now()+60000)){token=t;cargar()}else{pantallaLogin();if(g)try{g.prompt()}catch{}}
+ if(token)return; // ya se está cargando (o ya está dentro) con la sesión guardada
+ pantallaLogin();if(g)try{g.prompt()}catch{}
 }
 setInterval(()=>{if(token&&S.loaded&&!document.hidden&&!S.dirty&&!$('#ov').classList.contains('on')){if(!esSesion(token)&&jwtExp(token)<Date.now()+60000){try{google.accounts.id.prompt()}catch{}}else cargar()}},90000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&S.loaded&&!S.dirty)cargar()});
-(function esperar(n=0){if(window.google?.accounts?.id)iniciar();else if(n<80)setTimeout(()=>esperar(n+1),150);else iniciar()})(); // sin Google, sigue funcionando la entrada con código
+(function esperar(n=0){if(window.google?.accounts?.id)iniciar();else if(n<(yaDentro?400:80))setTimeout(()=>esperar(n+1),150);else iniciar()})(); // sin Google, sigue funcionando la entrada con código
 
 }
 </script>
