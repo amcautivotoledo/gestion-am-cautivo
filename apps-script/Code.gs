@@ -122,6 +122,7 @@ function doPost(e) {
     const fn = ACCIONES[req.action];
     if (!fn) return json_({ ok: false, error: 'accion_desconocida' });
     if (fn.gestor && !yo.gestor) return json_({ ok: false, error: 'solo_gestores' });
+    try { vigilarActivador_(); } catch (e5) { try { anotarError_('vigilarActivador', String(e5)); } catch (e6) {} }
     const lock = LockService.getScriptLock();
     if (fn.escribe) lock.waitLock(20000);
     try {
@@ -148,7 +149,7 @@ const ACCIONES = {
   cerrarEvento: { escribe: true, gestor: true, run: cerrarEvento_ },
   partituraArchivo: { run: partituraArchivo_ },
   borrarEvento: { audita: true, escribe: true, gestor: true, run: borrarEvento_ },
-  marcar: { escribe: true, gestor: true, run: marcar_ },
+  marcar: { escribe: true, run: marcar_ },
   subirPartitura: { escribe: true, gestor: true, run: subirPartitura_ },
   enviarListado: { gestor: true, run: enviarListadoAhora_ },
   borrarPartitura: { escribe: true, gestor: true, run: borrarPartitura_ },
@@ -281,7 +282,8 @@ function cargar_(req, yo) {
     registros: yo.ver ? registros_() : [],
     solicitudes: yo.ver && !accesoCompleto_(yo) ? { hoja: '', cabecera: [], filas: [], restringido: true } : yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
-    copias: yo.gestor ? estadoCopias_() : null
+    copias: yo.gestor ? estadoCopias_() : null,
+    listados: yo.gestor || yo.dirMusical ? estadoListados_() : null
   };
 }
 
@@ -562,6 +564,7 @@ function borrarEvento_(req) {
 }
 
 function marcar_(req, yo) {
+  if (!yo.gestor && !yo.dirMusical) throw new Error('Solo los gestores y Dirección musical pasan lista');
   const ev = filas_('Eventos').filter(function (e) { return e.id === req.eventoId; })[0];
   if (!ev) throw new Error('El evento ya no existe');
   const comps = filas_('Componentes');
@@ -796,37 +799,83 @@ function fechaLarga_(ev) {
 
 function ordenVoz_(v) { const i = VOCES.indexOf(v); return i < 0 ? 999 : i; }
 
-/* Lo ejecuta un activador cada 5 minutos (lo crea «configurar»). */
+/* Lo ejecuta un activador cada 5 minutos (lo crea «configurar»).
+   Los listados van PRIMERO: son lo único con hora fija y, si otra tarea tardara
+   o fallara, no deben quedarse sin enviar. */
 function enviarListadosPendientes() {
+  PropertiesService.getScriptProperties().setProperty('latido', ahoraISO_());
+  try { listadosPendientes_(); } catch (err) { Logger.log('Listados: ' + err); try { anotarError_('listados', String(err)); } catch (e2) {} }
   try { limpiezaDiaria_(); } catch (err) {}
   try { tareasNocturnas_(); } catch (err) { Logger.log('Tareas nocturnas: ' + err); }
   try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
   try { avisosRRSS_(); } catch (err) { Logger.log('Avisos de RRSS: ' + err); }
   try { avisosPlazo_(); } catch (err) { Logger.log('Avisos de plazo: ' + err); }
-  const ahora = new Date();
-  const props = PropertiesService.getScriptProperties();
-  filas_('Eventos').forEach(function (e) {
-    if (e.tipo !== 'ensayo' || !/^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) return;
-    const ini = inicioEvento_(e).getTime();
-    const falta = (ini - ahora.getTime()) / 60000;
-    if (falta > AVISO_MIN || falta < -5) return;
-    if (props.getProperty('listado_' + e.id)) return;
-    try {
-      enviarListado_(e);
-      props.setProperty('listado_' + e.id, ahoraISO_());
-    } catch (err) {
-      Logger.log('No se pudo enviar el listado de ' + e.id + ': ' + err);
-      try { MailApp.sendEmail(propietario_(), 'No se pudo enviar el listado · ' + (e.titulo || 'Ensayo') + ' ' + e.fecha, explicarErrorCorreo_(err)); } catch (e2) {}
-      props.setProperty('listado_' + e.id, 'error');
-    }
+}
+
+const LISTADO_INTENTOS = 3;    // si falla el envío, se reintenta en las siguientes pasadas
+const LISTADO_TARDE_MIN = 30;  // si el activador se retrasa, aún se envía hasta 30 min después del inicio
+
+/* Envía los listados de los ensayos que empiezan en los próximos 15 minutos.
+   Lo llama el activador y, como red de seguridad, cualquier petición a la app
+   si el activador lleva un rato sin funcionar (ver vigilarActivador_). */
+function listadosPendientes_() {
+  const ahora = Date.now();
+  const pend = filas_('Eventos').filter(function (e) {
+    if (e.tipo !== 'ensayo' || !/^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) return false;
+    const falta = (inicioEvento_(e).getTime() - ahora) / 60000;
+    return falta <= AVISO_MIN && falta >= -LISTADO_TARDE_MIN;
   });
+  if (!pend.length) return;
+  const lock = LockService.getDocumentLock() || LockService.getUserLock();   // evita enviar dos veces si coinciden el activador y la app
+  if (!lock.tryLock(30000)) return;
+  try {
+    const props = PropertiesService.getScriptProperties();
+    pend.forEach(function (e) {
+      const k = 'listado_' + e.id, prev = props.getProperty(k) || '';
+      if (prev && prev.indexOf('err') !== 0) return;               // ya enviado
+      if (prev === 'error') return;                                  // agotados los intentos
+      const n = prev ? Number(prev.slice(3)) || 1 : 0;
+      try {
+        enviarListado_(e);
+        props.setProperty(k, ahoraISO_());
+      } catch (err) {
+        Logger.log('No se pudo enviar el listado de ' + e.id + ': ' + err);
+        try { anotarError_('listado ' + e.fecha, String(err)); } catch (e2) {}
+        if (n + 1 >= LISTADO_INTENTOS) {
+          props.setProperty(k, 'error');
+          try { MailApp.sendEmail(propietario_(), 'No se pudo enviar el listado · ' + (e.titulo || 'Ensayo') + ' ' + e.fecha, explicarErrorCorreo_(err)); } catch (e3) {}
+        } else props.setProperty(k, 'err' + (n + 1));
+      }
+    });
+  } finally { lock.releaseLock(); }
+}
+
+/* En cada petición a la app (como mucho cada 10 min): si falta el activador de 5 min
+   lo vuelve a crear, y si lleva más de 12 min sin funcionar envía aquí los listados pendientes. */
+function vigilarActivador_() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('vigila')) return;
+  cache.put('vigila', '1', 600);
+  const hay = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; });
+  if (!hay) { activadorListados_(); anotarError_('activador', 'Faltaba el activador de 5 minutos: se ha vuelto a crear.'); }
+  const lat = Date.parse(PropertiesService.getScriptProperties().getProperty('latido') || '');
+  if (!lat || Date.now() - lat > 12 * 60000) listadosPendientes_();
+}
+
+/* Para la app: cuándo funcionó el activador por última vez y qué listados se han enviado solos. */
+function estadoListados_() {
+  const props = PropertiesService.getScriptProperties().getProperties(), env = {};
+  Object.keys(props).forEach(function (k) { if (k.indexOf('listado_') === 0) env[k.slice(8)] = props[k]; });
+  let activador = null;
+  try { activador = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'enviarListadosPendientes'; }); } catch (e) {}
+  return { latido: props.latido || '', activador: activador, enviados: env, aviso: AVISO_MIN };
 }
 
 function enviarListadoAhora_(req) {
   const e = filas_('Eventos').filter(function (x) { return x.id === req.id; })[0];
   if (!e) throw new Error('El evento ya no existe');
   try {
-    return enviarListado_(e);
+    return enviarListado_(e);   // el envío a mano no impide el automático de 15 min antes
   } catch (err) {
     throw new Error(explicarErrorCorreo_(err));
   }
