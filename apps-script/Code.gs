@@ -164,6 +164,7 @@ const ACCIONES = {
   altas: { audita: true, escribe: true, gestor: true, run: altas_ },
   baja: { audita: true, escribe: true, gestor: true, run: baja_ },
   reabrirFicha: { audita: true, escribe: true, gestor: true, run: reabrirFicha_ },
+  cerrarFichasSerie: { audita: true, escribe: true, gestor: true, run: cerrarFichasSerie_ },
   guardarTutor: { escribe: true, run: guardarTutor_ },
   guardarFormacion: { escribe: true, gestor: true, run: guardarFormacion_ },
   borrarFormacion: { escribe: true, gestor: true, run: borrarFormacion_ },
@@ -362,13 +363,13 @@ function faltanEnFicha_(f) {
   else if (f.chaqueta !== 'no' && !f.talla) falta.push('talla de chaqueta');
   if (f.voz === 'Corneta') {
     if (PCN.indexOf(f.instrumento) < 0) falta.push('corneta Do/Re');
-    else if (f.instrumento !== 'no' && !f.nserie) falta.push('marca, modelo y nº de serie de la corneta Do/Re');
+    else if (f.instrumento === 'cesion' && !f.nserie) falta.push('marca, modelo y nº de serie de la corneta Do/Re (es de la banda)');
     if (PCN.indexOf(f.cornetaPistones) < 0) falta.push('corneta de pistones');
-    else if (f.cornetaPistones !== 'no' && !f.seriePistones) falta.push('marca, modelo y nº de serie de la corneta de pistones');
+    else if (f.cornetaPistones === 'cesion' && !f.seriePistones) falta.push('marca, modelo y nº de serie de la corneta de pistones (es de la banda)');
     if (PCN.indexOf(f.mantolin) < 0) falta.push('gala/mantolín');
   } else if (f.voz && !sinInst_(f.voz)) {
     if (['propiedad', 'cesion'].indexOf(f.instrumento) < 0) falta.push('instrumento');
-    else if (!f.nserie) falta.push('marca, modelo y nº de serie del instrumento');
+    else if (f.instrumento === 'cesion' && !f.nserie) falta.push('marca, modelo y nº de serie del instrumento (es de la banda)');
   }
   return falta;
 }
@@ -443,6 +444,23 @@ function guardarTutor_(req, yo) {
     else upsert_('Componentes', ['email'], { email: h, tutorNombre: nombre, tutorTelefono: tel });
   });
   return true;
+}
+
+/* Cierra las fichas que solo estaban abiertas porque faltaba la marca/modelo/nº de serie de un instrumento PROPIO
+   (desde el 10/12/2026 solo es obligatorio si el instrumento es de la banda). Solo las de quien ya ha entrado
+   (aviso de privacidad leído) y, si se pasa req.emails, solo esas. */
+function cerrarFichasSerie_(req) {
+  const lista = Array.isArray(req.emails) ? req.emails.map(function (e) { return String(e).toLowerCase(); }) : null;
+  const cerradas = [];
+  filas_('Componentes').forEach(function (c) {
+    if (lista && lista.indexOf(c.email) < 0) return;
+    if (c.fichaCompleta || !c.privacidad || faltanEnFicha_(c).length || sinInst_(c.voz)) return;
+    const propSinSerie = (c.instrumento === 'propiedad' && !c.nserie) || (c.voz === 'Corneta' && c.cornetaPistones === 'propiedad' && !c.seriePistones);
+    if (!propSinSerie) return;
+    upsert_('Componentes', ['email'], { email: c.email, fichaCompleta: ahora_() });
+    cerradas.push(c.email);
+  });
+  return { cerradas: cerradas };
 }
 
 function reabrirFicha_(req) {
