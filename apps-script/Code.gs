@@ -1661,12 +1661,15 @@ function archivarListado_(e, pdf, si, no, pe) {
 }
 
 /* Solicitudes de incorporación: respuestas del formulario de Google vinculado a esta hoja
-   (pestaña «Respuestas de formulario…», o la que se indique en Config con la clave «hojaSolicitudes»). */
+   (la que indique Config con la clave «hojaSolicitudes»; si no, la pestaña vinculada ahora al formulario;
+   si no, la primera «Respuestas de formulario…»). */
 function solicitudes_() {
   const ss = SpreadsheetApp.getActive();
   let nombre = '';
   filas_('Config').forEach(function (r) { if (r.clave === 'hojaSolicitudes') nombre = r.valor; });
   let sh = nombre ? ss.getSheetByName(nombre) : null;
+  // La pestaña que recibe ahora las respuestas (al volver a vincular, Google crea otra nueva y la antigua deja de recibirlas)
+  if (!sh) sh = ss.getSheets().filter(function (s) { try { return !!s.getFormUrl(); } catch (e) { return false; } })[0] || null;
   if (!sh) sh = ss.getSheets().filter(function (s) { return /^(Respuestas de formulario|Form Responses)/i.test(s.getName()); })[0] || null;
   if (!sh || sh.getLastRow() < 1) return { hoja: '', cabecera: [], filas: [] };
   const v = sh.getRange(1, 1, Math.min(sh.getLastRow(), 501), sh.getLastColumn()).getDisplayValues();
@@ -1811,6 +1814,9 @@ function copiaSeguridad_() {
     ss.getSheets().forEach(function (s) { filas[s.getName()] = s.getLastRow(); });
     const nombre = 'Copia AM Cautivo ' + Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd HH-mm');
     const copia = DriveApp.getFileById(ss.getId()).makeCopy(nombre, dest);
+    // Google copia también el formulario de solicitudes vinculado a la hoja: esa copia se tira a la papelera
+    // para que no aparezcan formularios repetidos en Drive (ver quitarFormularioCopia_).
+    quitarFormularioCopia_(ss, copia.getId());
     // Estado de invitaciones y accesos (no está en la hoja)
     const extra = {}, todas = props.getProperties();
     Object.keys(todas).forEach(function (k) { if (/^(inv_|acc_|listado_)/.test(k)) extra[k] = todas[k]; });
@@ -1824,6 +1830,44 @@ function copiaSeguridad_() {
     props.setProperty('bk_error', JSON.stringify({ f: ahora_(), m: String(err && err.message || err) }));
     throw err;
   }
+}
+
+/* Al copiar una hoja de cálculo que tiene un formulario vinculado, Google copia también el formulario
+   (queda en la misma carpeta que el original, unido a la copia). Así aparecían en Drive formularios
+   repetidos («Copia de …»): si se edita o se reparte uno de ellos, las respuestas no llegan a la app.
+   Esta función busca el formulario de la copia y lo manda a la papelera (nunca el original). */
+function idFormularioDe_(hoja) {
+  try { const u = hoja.getFormUrl(); return u ? FormApp.openByUrl(u).getId() : ''; } catch (e) { return ''; }
+}
+function quitarFormularioCopia_(ss, copiaId) {
+  try {
+    const orig = idFormularioDe_(ss);
+    if (!orig) return false;                       // la hoja original no tiene formulario: no se copia ninguno
+    for (let i = 0; i < 3; i++) {
+      const fid = idFormularioDe_(SpreadsheetApp.openById(copiaId));
+      if (fid) { if (fid !== orig) DriveApp.getFileById(fid).setTrashed(true); return true; }
+      Utilities.sleep(2000);
+    }
+  } catch (e) { Logger.log('quitarFormularioCopia_: ' + e); }
+  return false;
+}
+
+/* Ejecutar UNA VEZ a mano en Apps Script (pide el permiso de Formularios): manda a la papelera los
+   formularios copiados por las copias de seguridad que ya se hicieron. El formulario original no se toca.
+   Lo que va a la papelera se puede recuperar durante 30 días. */
+function limpiarFormulariosCopia() {
+  const ss = SpreadsheetApp.getActive(), orig = idFormularioDe_(ss);
+  if (!orig) { Logger.log('La hoja no tiene ningún formulario vinculado. Vincula primero el formulario original.'); return; }
+  const dest = subcarpeta_(carpetaCopias_(), 'Hoja de cálculo'), it = dest.getFilesByType(MimeType.GOOGLE_SHEETS);
+  let n = 0, vistos = 0;
+  while (it.hasNext()) {
+    const f = it.next(); vistos++;
+    try {
+      const fid = idFormularioDe_(SpreadsheetApp.openById(f.getId()));
+      if (fid && fid !== orig) { const ff = DriveApp.getFileById(fid); if (!ff.isTrashed()) { ff.setTrashed(true); n++; } }
+    } catch (e) { Logger.log(f.getName() + ': ' + e); }
+  }
+  Logger.log('Copias revisadas: ' + vistos + '. Formularios copiados enviados a la papelera: ' + n + '. Formulario original: ' + FormApp.openById(orig).getTitle());
 }
 
 /* Se quedan las copias de los últimos 30 días y la del día 1 de cada mes durante 12 meses. */
