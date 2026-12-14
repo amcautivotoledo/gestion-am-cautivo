@@ -832,13 +832,14 @@ const SECS={
  presidencia:[['presupuestos','Presupuestos'],['contactos','Contactos de hermandades'],['contratos','Contratos firmados']],
  secretaria:[['personal','Listado de personal',vPersonal],['asis-actuaciones','Asistencia a actuaciones',vAsisAct],['solicitudes','Solicitudes de nueva incorporación',vSolicitudes],['estatutos','Estatutos firmados',vEstatutos],['rrss','RRSS',vRRSS]],
  tesoreria:[['movimientos','Ingresos y gastos',vMovimientos],['prevision','Previsión de gastos',vPrevision]],
- uniformidad:[['chaquetas','Chaquetas',vChaquetas],['mantolines','Galas / mantolines',vMantolines],['docs-chaqueta','Documentos de asignación'],['prevision-unif','Previsión de encargo',vPrevUnif]],
+ uniformidad:[['prendas','Prendas de la banda',vPrendas],['cesiones','Cesiones por persona',vCesUnif],['docs-chaqueta','Documentos de asignación'],['prevision-unif','Previsión de encargo',vPrevUnif]],
  instrumentacion:[['inventario','Instrumentos de la banda',vInstrumentos],['docs-instr','Documentos de asignación'],['prevision-instr','Previsión de compra',vPrevInstr]],
  comunicacion:[['estudios','Estudios de actuaciones'],['equipos','Inventario audiovisual'],['equipo-com','Equipo de comunicación']],
  protocolo:[['autobuses','Autobuses',vAutobuses],['alojamiento','Alojamiento',vAlojamiento],['merchan','Merchandising',vMerchan],['regalos','Regalos protocolarios']]
 };
 /* Campos de cada registro: [clave, etiqueta, tipo, obligatorio, se ve en la lista] */
 const SINO='sel:';
+const PRENDAS=['Chaqueta','Gala / mantolín','Camisa'];
 const RCAMPOS={
  listados:{c:[['fecha','Fecha','date',1,1],['titulo','Ensayo','text',1,1],['asisten','Asisten','num',0,1],['noAsisten','No asisten','num',0,1],['sinRespuesta','Sin respuesta','num',0,1]],f:'Listado (PDF)'},
  presupuestos:{c:[['fecha','Fecha de envío','date',1,1],['entidad','Hermandad o entidad','text',1,1],['tipoEntidad','Tipo de entidad','sel:Hermandad|Entidad pública|Entidad privada',0,1],['evento','Actuación o motivo','text',0,0],['importe','Presupuesto (€)','money',0,1],['estado','Estado','sel:Enviado|Aceptado|Rechazado',0,1],['obs','Texto del presupuesto / observaciones','area',0,0]],f:'Documento del presupuesto',t:'importe'},
@@ -853,9 +854,10 @@ const RCAMPOS={
  prevision:{c:[['periodo','Periodo','sel:Año en curso|Cuaresma|Semana Santa',1,1],['concepto','Gasto previsto','text',1,1],['importe','Importe estimado (€)','money',1,1],['fecha','Fecha prevista','date',0,1],['obs','Notas','area',0,0]]},
  'stock-chaqueta':{c:[['talla','Talla','text',1,1],['cantidad','Chaquetas de la banda','num',1,1],['obs','Notas','area',0,1]]},
  'stock-mantolin':{c:[['descripcion','Tipo (gala, mantolín…)','text',1,1],['cantidad','Cantidad de la banda','num',1,1],['obs','Notas','area',0,1]]},
- 'docs-chaqueta':{c:[['miembro','Músico','miembro',1,1],['prenda','Prenda','sel:Chaqueta|Gala / mantolín',1,1],['fecha','Fecha','date',1,1],['obs','Notas','area',0,0]],f:'Documento firmado'},
+ prenda:{c:[['prenda','Prenda','sel:'+PRENDAS.join('|'),1,1],['inventario','Nº de inventario','text',1,1],['talla','Talla','text',0,1],['estado','Estado','sel:Buena|Regular|En arreglo|De baja',0,1],['asignado','En cesión a','miembro',0,1],['fechaEntrega','Fecha de entrega','date',0,1],['obs','Notas','area',0,0]]},
+ 'docs-chaqueta':{c:[['miembro','Músico','miembro',1,1],['prenda','Prenda','sel:Chaqueta|Gala / mantolín|Camisa|Varias',1,1],['fecha','Fecha','date',1,1],['obs','Notas','area',0,0]],f:'Documento firmado'},
  'prevision-unif':{c:[['prenda','Prenda','sel:Chaqueta|Gala / mantolín|Pantalón|Camisa|Corbata|Gorra|Otro',1,1],['talla','Talla','text',0,1],['cantidad','Cantidad','num',1,1],['precio','Precio por unidad (€)','money',0,1],['fecha','Para cuándo','date',0,1],['obs','Notas','area',0,0]]},
- instrumento:{c:[['voz','Instrumento','instr',1,1],['instrumento','Descripción (opcional)','text',0,1],['marca','Marca y modelo','text',0,1],['serie','Nº de serie','text',0,1],['estado','Estado','sel:Bueno|Regular|En reparación|De baja',0,1],['asignado','Entregado a','miembro',0,1],['fechaEntrega','Fecha de entrega','date',0,0],['obs','Notas','area',0,0]]},
+ instrumento:{c:[['voz','Instrumento','instr',1,1],['inventario','Nº de inventario','text',0,1],['instrumento','Descripción (opcional)','text',0,1],['marca','Marca y modelo','text',0,1],['serie','Nº de serie','text',0,1],['estado','Estado','sel:Bueno|Regular|En reparación|De baja',0,1],['asignado','Entregado a','miembro',0,1],['fechaEntrega','Fecha de entrega','date',0,0],['obs','Notas','area',0,0]]},
  'docs-instr':{c:[['miembro','Músico','miembro',1,1],['instrumento','Instrumento','text',1,1],['fecha','Fecha','date',1,1],['obs','Notas','area',0,0]],f:'Documento firmado'},
  'prevision-instr':{c:[['voz','Instrumento','instr',1,1],['instrumento','Descripción (opcional)','text',0,1],['cantidad','Cantidad','num',1,1],['precio','Precio por unidad (€)','money',0,1],['prioridad','Prioridad','sel:Alta|Media|Baja',0,1],['obs','Notas','area',0,0]]},
  estudios:{c:[['evento','Actuación o concierto','evento:actuacion',1,1],['fecha','Fecha del estudio','date',0,1],['obs','Resumen','area',0,1]],f:'Documento del estudio'},
@@ -877,7 +879,8 @@ function valCampo(c,r){const v=r.d[c[0]]??'',t=c[2];if(v==='')return '<span clas
  if(t==='money')return eur(v);if(t==='date')return esc(fCorta(v));if(t==='miembro')return esc(S.mi[v]?nombre(v):(r.d[c[0]+'Txt']||v));
  if(t.startsWith('evento'))return esc(evNom(v)||r.d[c[0]+'Txt']||v);if(t==='tel')return `<a href="tel:${esc(v.replace(/\s/g,''))}">${esc(v)}</a>`;if(t==='email')return `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
  if(t==='area')return esc(v.length>90?v.slice(0,90)+'…':v);if(t==='instr')return esc(fam(v));if(t==='chk')return v==='1'?'Sí':'No';if(t.startsWith('multi:'))return String(v).split(/\s*,\s*/).filter(Boolean).map(x=>`<span class="pill pro" style="font-size:12px">${esc(x)}</span>`).join(' ');return esc(v)}
-function ordenar(sec,rs){const fe=RCAMPOS[sec].c.some(c=>c[0]==='fecha'),k=RCAMPOS[sec].c[0][0];return rs.sort((a,b)=>fe?String(b.d.fecha||'').localeCompare(String(a.d.fecha||''))||String(b.creado).localeCompare(String(a.creado)):String(a.d[k]||'').localeCompare(String(b.d[k]||''),'es'))}
+const invCmp=(a,b)=>String(a.d.inventario||'').localeCompare(String(b.d.inventario||''),'es',{numeric:true});
+function ordenar(sec,rs){if(sec==='prenda')return rs.sort((a,b)=>PRENDAS.indexOf(a.d.prenda)-PRENDAS.indexOf(b.d.prenda)||invCmp(a,b));const fe=RCAMPOS[sec].c.some(c=>c[0]==='fecha'),k=RCAMPOS[sec].c[0][0];return rs.sort((a,b)=>fe?String(b.d.fecha||'').localeCompare(String(a.d.fecha||''))||String(b.creado).localeCompare(String(a.creado)):String(a.d[k]||'').localeCompare(String(b.d[k]||''),'es'))}
 /* Lista genérica de registros de un apartado */
 function genLista(area,sec,o={}){
  const def=RCAMPOS[sec],ed=puede(area);let rs=ordenar(sec,regs(area,sec));if(o.filtro)rs=rs.filter(o.filtro);
@@ -902,7 +905,7 @@ function campoInput(c,v){const [k,l,t,req]=c,id='rf-'+k,rq=req?' required':'',la
 }
 function regForm(area,sec,id,preset){
  const def=RCAMPOS[sec],r=id?S.reg[id]:{d:{...(preset||{})}};
- const tit=(SECS[area].find(x=>x[0]===sec)||[,{'saldo-inicial':'Saldo inicial','stock-chaqueta':'Chaquetas de la banda','stock-mantolin':'Galas y mantolines de la banda',instrumento:'Instrumento de la banda'}[sec]||'Registro'])[1];
+ const tit=(SECS[area].find(x=>x[0]===sec)||[,{'saldo-inicial':'Saldo inicial',prenda:'Prenda de la banda','stock-chaqueta':'Chaquetas de la banda','stock-mantolin':'Galas y mantolines de la banda',instrumento:'Instrumento de la banda'}[sec]||'Registro'])[1];
  modal(`<h2>${esc(tit)}</h2><form class="f" id="regf" data-a="${area}" data-s="${sec}" data-id="${esc(id||'')}">${def.c.map(c=>campoInput(c,r.d[c[0]]??'')).join('')}${Object.keys(preset||{}).filter(k=>!def.c.some(c=>c[0]===k)).map(k=>`<input type="hidden" name="${esc(k)}" value="${esc(preset[k])}">`).join('')}${def.f?`<div class="w"><label for="rf-file">${esc(def.f)}${r.fileId?` · ahora: ${esc(r.fileNombre||'documento')}`:''}</label><input type="file" id="rf-file" accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx"></div>`:''}<div class="w acts"><button class="btn pri">Guardar</button>${id&&r.fileId?`<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="rf-quitar"> Quitar el documento</label>`:''}${id?`<button type="button" class="btn ko" data-act="rborrar" data-id="${esc(id)}">Eliminar</button>`:''}</div></form>`);
 }
 async function verDoc(id){const w=window.open('','_blank');toast('Abriendo el documento…');
@@ -1071,21 +1074,69 @@ function vPrevision(){
 }
 /* ---- Uniformidad ---- */
 const tl=s=>String(s||'').trim().toUpperCase()||'Sin talla';
-function vChaquetas(){
- const st=regs('uniformidad','stock-chaqueta'),total=st.reduce((s,r)=>s+(+r.d.cantidad||0),0),ces=mis().filter(m=>m.chaqueta==='cesion'),pro=mis().filter(m=>m.chaqueta==='propiedad'),ver=S.uniVer||'';
- const tallas=[...new Set(st.map(r=>tl(r.d.talla)).concat(ces.map(m=>tl(m.talla))))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
- const tile=(k,n,l)=>`<button class="tile tbtn${k&&ver===k?' on':''}" data-act="uni-ver" data-k="${k}" aria-pressed="${!!k&&ver===k}"><b>${n}</b><span>${l}</span></button>`;
- let h=`<div class="tiles">${tile('',total,'Chaquetas de la banda')}${tile('ces',ces.length,'En cesión (ver quién)')}<div class="tile"><b class="pc ${total-ces.length<0?'bad':''}">${total-ces.length}</b><span>Sin asignar</span></div>${tile('pro',pro.length,'En propiedad de los músicos')}</div>`;
- if(ver){const l=ver==='ces'?ces:pro;h+=`<div class="pan"><div class="head" style="margin-bottom:6px"><h3>${ver==='ces'?'Chaquetas de la banda en cesión':'Chaquetas en propiedad de los músicos'} (${l.length})</h3><div class="sp"></div><button class="btn sm" data-act="uni-ver" data-k="">Cerrar</button></div><table class="stack"><thead><tr><th>Músico</th><th>Voz</th><th>Talla</th><th>Teléfono</th></tr></thead><tbody>${l.sort((a,b)=>nombre(a.id).localeCompare(nombre(b.id),'es')).map(m=>`<tr><td><b>${esc(nombre(m.id))}</b></td><td>${esc(m.voz||'—')}</td><td>${esc(m.talla||'—')}</td><td>${esc(m.telefono||'—')}</td></tr>`).join('')}</tbody></table></div>`}
- if(tallas.length)h+=`<div class="pan" style="margin-top:18px"><h3>Por tallas</h3><table class="stack"><thead><tr><th>Talla</th><th class="n">De la banda</th><th class="n">En cesión</th><th class="n">Sin asignar</th></tr></thead><tbody>${tallas.map(t=>{const b=st.filter(r=>tl(r.d.talla)===t).reduce((s,r)=>s+(+r.d.cantidad||0),0),c=ces.filter(m=>tl(m.talla)===t).length;return `<tr><td><b>${esc(t)}</b></td><td class="n">${b}</td><td class="n">${c}</td><td class="n"><span class="pc ${b-c<0?'bad':''}">${b-c}</span></td></tr>`}).join('')}</tbody></table>${ces.some(m=>!st.some(r=>tl(r.d.talla)===tl(m.talla)))?'<p class="mut" style="font-size:13px">Una cifra negativa indica que hay más chaquetas en cesión de esa talla que las registradas como de la banda.</p>':''}</div>`;
- return h+genLista('uniformidad','stock-chaqueta',{titulo:'Chaquetas propiedad de la banda (por talla)',mt:1,intro:'Registra cuántas chaquetas tiene la banda de cada talla. Las que están en cesión salen de las fichas de los músicos.'});
+/* Prendas de la banda: una ficha por prenda con su nº de inventario y a quién está cedida.
+   Es la base para generar el contrato de cesión de cada músico (próximo paso: «contrato-unif»). */
+const prendas=()=>regs('uniformidad','prenda');
+const prBaja=r=>r.d.estado==='De baja';
+const prNom=r=>`${r.d.prenda||'Prenda'} nº ${r.d.inventario||'?'}`;
+function vPrendas(){
+ const all=prendas(),act=all.filter(r=>!prBaja(r)),tipo=S.prTipo||'',est=S.prEst||'';
+ const ces=act.filter(r=>r.d.asignado),lib=act.filter(r=>!r.d.asignado),baja=all.filter(prBaja);
+ const tile=(k,n,l,c)=>`<button class="tile tbtn${k&&est===k?' on':''}" data-act="pr-est" data-k="${k}" aria-pressed="${!!k&&est===k}"><b${c?` class="pc ${c}"`:''}>${n}</b><span>${l}</span></button>`;
+ let h=`<div class="tiles">${tile('',act.length,'Prendas de la banda')}${tile('ces',ces.length,'En cesión')}${tile('libre',lib.length,'Libres (sin asignar)')}${baja.length?tile('baja',baja.length,'De baja'):''}</div>`;
+ if(all.length)h+=`<div class="pan"><h3>Resumen por prenda</h3><table class="stack"><thead><tr><th>Prenda</th><th class="n">De la banda</th><th class="n">En cesión</th><th class="n">Libres</th>${baja.length?'<th class="n">De baja</th>':''}<th></th></tr></thead><tbody>${PRENDAS.map(p=>{const l=all.filter(r=>r.d.prenda===p),a=l.filter(r=>!prBaja(r));return `<tr><td><b>${esc(p)}</b></td><td class="n">${a.length}</td><td class="n">${a.filter(r=>r.d.asignado).length}</td><td class="n">${a.filter(r=>!r.d.asignado).length}</td>${baja.length?`<td class="n">${l.length-a.length}</td>`:''}<td><button class="btn sm" data-act="pr-tipo" data-k="${esc(p)}" aria-pressed="${tipo===p}">Ver</button></td></tr>`}).join('')}</tbody></table></div>`;
+ // Por tallas del tipo elegido
+ if(tipo){const l=act.filter(r=>r.d.prenda===tipo),ts=[...new Set(l.map(r=>tl(r.d.talla)))].sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+  if(l.length&&!(ts.length===1&&ts[0]==='Sin talla'))h+=`<div class="pan" style="margin-top:18px"><h3>${esc(tipo)}: por tallas</h3><table class="stack"><thead><tr><th>Talla</th><th class="n">De la banda</th><th class="n">En cesión</th><th class="n">Libres</th></tr></thead><tbody>${ts.map(t=>{const x=l.filter(r=>tl(r.d.talla)===t);return `<tr><td><b>${esc(t)}</b></td><td class="n">${x.length}</td><td class="n">${x.filter(r=>r.d.asignado).length}</td><td class="n">${x.filter(r=>!r.d.asignado).length}</td></tr>`}).join('')}</tbody></table></div>`}
+ const f=r=>(!tipo||r.d.prenda===tipo)&&(!est||(est==='ces'?!prBaja(r)&&r.d.asignado:est==='libre'?!prBaja(r)&&!r.d.asignado:prBaja(r)));
+ const tit=(tipo?{'Chaqueta':'Chaquetas','Gala / mantolín':'Galas / mantolines','Camisa':'Camisas'}[tipo]||tipo:'Todas las prendas')+(est?{ces:' en cesión',libre:' libres',baja:' de baja'}[est]:'');
+ h+=`<div style="margin-top:18px">`+chips([['','Todas'],...PRENDAS.map(p=>[p,p])],tipo,'pr-tipo')+`</div>`;
+ h+=genLista('uniformidad','prenda',{titulo:tit,filtro:f,preset:tipo?{prenda:tipo}:null,
+  intro:'Registra cada prenda de la banda con su <b>nº de inventario</b> (el que lleva cosido o marcado) y, si la tiene alguien, a quién está cedida. Con esto se generará el contrato de cesión de cada músico.',
+  celda:(c,r)=>c[0]==='asignado'&&!r.d.asignado?(prBaja(r)?'<span class="mut">—</span>':'<span class="pill pro">Libre</span>'):c[0]==='inventario'?`<b>${esc(r.d.inventario||'—')}</b>`:c[0]==='estado'&&r.d.estado&&r.d.estado!=='Buena'?`<span class="pc ${r.d.estado==='Regular'?'med':'bad'}">${esc(r.d.estado)}</span>`:null});
+ // Recuento anterior (antes de registrar cada prenda por separado)
+ const vc=regs('uniformidad','stock-chaqueta'),vm=regs('uniformidad','stock-mantolin');
+ if(vc.length||vm.length){const n=rs=>rs.reduce((s,r)=>s+(+r.d.cantidad||0),0);
+  h+=`<details class="pan" style="margin-top:18px"><summary style="cursor:pointer"><b>Recuento anterior por cantidades</b> <span class="mut">(${n(vc)} chaquetas · ${n(vm)} galas/mantolines)</span></summary><p class="mut" style="font-size:14px">Antes se apuntaba solo cuántas había de cada talla. Sirve de referencia mientras se registra cada prenda con su nº de inventario: ahora hay registradas ${act.filter(r=>r.d.prenda==='Chaqueta').length} chaquetas y ${act.filter(r=>r.d.prenda==='Gala / mantolín').length} galas/mantolines. Cuando estén todas, se puede borrar este recuento.</p>${vc.length?genLista('uniformidad','stock-chaqueta',{titulo:'Chaquetas (por talla)'}):''}${vm.length?genLista('uniformidad','stock-mantolin',{titulo:'Galas / mantolines',mt:1}):''}</details>`}
+ return h;
 }
-function vMantolines(){
- const st=regs('uniformidad','stock-mantolin'),total=st.reduce((s,r)=>s+(+r.d.cantidad||0),0),ces=mis().filter(m=>m.mantolin==='cesion'),pro=mis().filter(m=>m.mantolin==='propiedad'),ver=S.manVer||'';
- const tile=(k,n,l)=>`<button class="tile tbtn${k&&ver===k?' on':''}" data-act="man-ver" data-k="${k}" aria-pressed="${!!k&&ver===k}"><b>${n}</b><span>${l}</span></button>`;
- let h=`<div class="tiles">${tile('',total,'Galas / mantolines de la banda')}${tile('ces',ces.length,'En cesión (ver quién)')}<div class="tile"><b class="pc ${total-ces.length<0?'bad':''}">${total-ces.length}</b><span>Sin asignar</span></div>${tile('pro',pro.length,'En propiedad de los músicos')}</div>`;
- if(ver){const l=ver==='ces'?ces:pro;h+=`<div class="pan"><div class="head" style="margin-bottom:6px"><h3>${ver==='ces'?'Galas / mantolines en cesión':'Galas / mantolines en propiedad'} (${l.length})</h3><div class="sp"></div><button class="btn sm" data-act="man-ver" data-k="">Cerrar</button></div><table class="stack"><thead><tr><th>Músico</th><th>Voz</th><th>Teléfono</th></tr></thead><tbody>${l.sort((a,b)=>nombre(a.id).localeCompare(nombre(b.id),'es')).map(m=>`<tr><td><b>${esc(nombre(m.id))}</b></td><td>${esc(m.voz||'—')}</td><td>${esc(m.telefono||'—')}</td></tr>`).join('')}</tbody></table></div>`}
- return h+`<p class="mut" style="font-size:13px;margin:10px 0 0">Cada músico tiene como máximo una gala/mantolín; quién la tiene sale de su ficha (campo «Gala / mantolín»).</p>`+genLista('uniformidad','stock-mantolin',{titulo:'Galas / mantolines propiedad de la banda',mt:1});
+/* Estado del contrato de cesión de un músico. Hoy: documento subido a mano en «Documentos de asignación».
+   Próximo paso: registros «contrato-unif» (generado / enviado a firmar / firmado) con el PDF firmado. */
+function contratoUnif(uid){
+ const c=regs('uniformidad','contrato-unif').filter(r=>r.d.miembro===uid).sort((a,b)=>String(b.creado).localeCompare(String(a.creado)))[0];
+ if(c)return {estado:c.d.estado||'Generado',id:c.fileId?c.id:''};
+ const d=regs('uniformidad','docs-chaqueta').filter(r=>r.d.miembro===uid&&r.fileId).sort((a,b)=>String(b.d.fecha||'').localeCompare(String(a.d.fecha||'')))[0];
+ return d?{estado:'Firmado',id:d.id,fecha:d.d.fecha}:{estado:'Sin contrato'};
+}
+function vCesUnif(){
+ const act=prendas().filter(r=>!prBaja(r)&&r.d.asignado),por={};
+ act.forEach(r=>(por[r.d.asignado]=por[r.d.asignado]||[]).push(r));
+ const ids=Object.keys(por).sort((a,b)=>(S.mi[a]?nombre(a):por[a][0].d.asignadoTxt||a).localeCompare(S.mi[b]?nombre(b):por[b][0].d.asignadoTxt||b,'es'));
+ const cs=ids.map(contratoUnif),sin=cs.filter(c=>c.estado==='Sin contrato').length;
+ let h=`<div class="tiles"><div class="tile"><b>${ids.length}</b><span>Músicos con prendas en cesión</span></div><div class="tile"><b>${act.length}</b><span>Prendas en cesión</span></div><div class="tile"><b class="pc ${sin?'bad':'ok'}">${sin}</b><span>Sin contrato firmado</span></div></div>`;
+ h+=`<div class="pan"><h3>Prendas cedidas a cada músico</h3><p class="mut" style="font-size:14px;margin:6px 0 10px">Sale de «Prendas de la banda» (campo «En cesión a»). El contrato de cesión de cada músico incluirá estas prendas con su nº de inventario. Por ahora, el contrato firmado se sube en «Documentos de asignación».</p>`;
+ h+=ids.length?`<div class="scroll"><table class="stack"><thead><tr><th>Músico</th><th>Prendas en cesión</th><th>Entregadas</th><th>Contrato</th></tr></thead><tbody>${ids.map((u,i)=>{const m=S.mi[u],l=por[u].sort((a,b)=>PRENDAS.indexOf(a.d.prenda)-PRENDAS.indexOf(b.d.prenda)||invCmp(a,b)),fs=l.map(r=>r.d.fechaEntrega).filter(Boolean).sort(),c=cs[i];
+  return `<tr><td><b>${esc(m?nombre(u):(l[0].d.asignadoTxt||u))}</b>${m?.voz?`<br><span class="mut" style="font-size:13px">${esc(m.voz)}</span>`:m?'':'<br><span class="pc bad" style="font-size:13px">Ya no está en Componentes</span>'}</td><td>${l.map(r=>`${esc(prNom(r))}${r.d.talla?` <span class="mut">· talla ${esc(r.d.talla)}</span>`:''}`).join('<br>')}</td><td>${fs.length?esc(fCorta(fs[0]))+(fs[fs.length-1]!==fs[0]?' – '+esc(fCorta(fs[fs.length-1])):''):'<span class="mut">—</span>'}</td><td>${c.estado==='Sin contrato'?'<span class="pill pro">Sin contrato</span>':`<span class="pill ces">${esc(c.estado)}</span>`}${c.id?` <button class="btn sm" data-act="rdoc" data-id="${esc(c.id)}">Ver</button>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">Todavía no hay prendas cedidas. Asígnalas en «Prendas de la banda» con el campo «En cesión a».</p>';
+ h+='</div>';
+ // Comparación con lo que dice la ficha de cada músico
+ const tiene=(u,p)=>(por[u]||[]).some(r=>r.d.prenda===p),av=[];
+ const ms=mis();
+ const fc=ms.filter(m=>m.chaqueta==='cesion'&&!tiene(m.id,'Chaqueta')),fg=ms.filter(m=>m.mantolin==='cesion'&&!tiene(m.id,'Gala / mantolín'));
+ const xc=ids.filter(u=>S.mi[u]&&tiene(u,'Chaqueta')&&S.mi[u].chaqueta!=='cesion'),xg=ids.filter(u=>S.mi[u]&&tiene(u,'Gala / mantolín')&&S.mi[u].mantolin!=='cesion');
+ const tt=ids.filter(u=>S.mi[u]?.talla&&por[u].some(r=>r.d.prenda==='Chaqueta'&&r.d.talla&&tl(r.d.talla)!==tl(S.mi[u].talla)));
+ const lst=a=>a.map(m=>`<b>${esc(nombre(m.id||m))}</b>`).join(', ');
+ if(fc.length)av.push(`Su ficha dice que tienen una <b>chaqueta de la banda</b>, pero no tienen ninguna asignada: ${lst(fc)}.`);
+ if(fg.length)av.push(`Su ficha dice que tienen una <b>gala/mantolín de la banda</b>, pero no tienen ninguna asignada: ${lst(fg)}.`);
+ if(xc.length)av.push(`Tienen asignada una chaqueta de la banda, pero en su ficha no pone «En cesión»: ${lst(xc)}.`);
+ if(xg.length)av.push(`Tienen asignada una gala/mantolín de la banda, pero en su ficha no pone «En cesión»: ${lst(xg)}.`);
+ if(tt.length)av.push(`La talla de la chaqueta asignada no coincide con la de su ficha: ${tt.map(u=>`<b>${esc(nombre(u))}</b> (ficha ${esc(S.mi[u].talla)})`).join(', ')}.`);
+ if(av.length)h+=`<div class="callout" style="margin-top:18px;display:block"><b>Revisar antes de hacer los contratos</b><ul style="margin:6px 0 0;padding-left:20px">${av.map(x=>`<li>${x}</li>`).join('')}</ul></div>`;
+ // Uniformidad propia (según la ficha)
+ const pc=ms.filter(m=>m.chaqueta==='propiedad'),pg=ms.filter(m=>m.mantolin==='propiedad'),ver=S.uniVer||'';
+ const tile=(k,n,l)=>`<button class="tile tbtn${ver===k?' on':''}" data-act="uni-ver" data-k="${k}" aria-pressed="${ver===k}"><b>${n}</b><span>${l}</span></button>`;
+ h+=`<div class="pan" style="margin-top:18px"><h3>Uniformidad propia de los músicos</h3><p class="mut" style="font-size:14px;margin:6px 0 12px">Según su ficha. No llevan contrato.</p><div class="tiles" style="margin:0">${tile('pro',pc.length,'Chaquetas propias')}${tile('gpro',pg.length,'Galas / mantolines propios')}</div>`;
+ if(ver==='pro'||ver==='gpro'){const l=(ver==='pro'?pc:pg).sort((a,b)=>nombre(a.id).localeCompare(nombre(b.id),'es'));h+=`<table class="stack" style="margin-top:10px"><thead><tr><th>Músico</th><th>Voz</th>${ver==='pro'?'<th>Talla</th>':''}<th>Teléfono</th></tr></thead><tbody>${l.map(m=>`<tr><td><b>${esc(nombre(m.id))}</b></td><td>${esc(m.voz||'—')}</td>${ver==='pro'?`<td>${esc(m.talla||'—')}</td>`:''}<td>${esc(m.telefono||'—')}</td></tr>`).join('')}</tbody></table>`}
+ return h+'</div>';
 }
 const totalPrev=(rs)=>rs.reduce((s,r)=>s+(+r.d.cantidad||0)*(+r.d.precio||0),0);
 function vPrevUnif(){const rs=regs('uniformidad','prevision-unif');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Prendas previstas</span></div><div class="tile"><b>${eur(totalPrev(rs))}</b><span>Coste estimado</span></div></div>`+genLista('uniformidad','prevision-unif',{titulo:'Previsión de encargo',extraCol:['Subtotal',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
@@ -1766,7 +1817,8 @@ document.addEventListener('click',async ev=>{
  if(a==='tes-ano'){S.tesAno=b.dataset.k;render(true);return}
  if(a==='prev-per'){S.prevPer=b.dataset.k;render(true);return}
  if(a==='uni-ver'){S.uniVer=b.dataset.k&&S.uniVer!==b.dataset.k?b.dataset.k:'';render(true);return}
- if(a==='man-ver'){S.manVer=b.dataset.k&&S.manVer!==b.dataset.k?b.dataset.k:'';render(true);return}
+ if(a==='pr-tipo'){S.prTipo=b.dataset.k;render(true);return}
+ if(a==='pr-est'){S.prEst=b.dataset.k&&S.prEst!==b.dataset.k?b.dataset.k:'';render(true);return}
  if(a==='ins-voz'){S.insVoz=b.dataset.k&&S.insVoz!==b.dataset.k?b.dataset.k:'';render(true);return}
  if(a==='medit'){marchaForm(b.dataset.id||'',b.dataset.rep||'',!!b.dataset.g);return}
  if(a==='mguion'){const m=S.marchas[b.dataset.id];if(m?.guionId)window.open('https://drive.google.com/file/d/'+encodeURIComponent(m.guionId)+'/view','_blank','noopener');return}
@@ -1854,6 +1906,9 @@ document.addEventListener('submit',async e=>{
   if(sec==='rrss'&&id){const pv=S.reg[id]?.d||{};if(pv.avisado&&pv.fecha===datos.fecha&&pv.hora===datos.hora)datos.avisado=pv.avisado;if(pv.publicada&&datos.estado==='Publicada')datos.publicada=pv.publicada}
   const falta=[...f.querySelectorAll('fieldset[data-req]')].find(fs=>!fs.querySelector('input:checked'));if(falta){toast('Elige al menos una opción en «'+falta.dataset.lab+'»');return}
   for(const c of RCAMPOS[sec].c){if(c[2]==='miembro'&&datos[c[0]])datos[c[0]+'Txt']=nombre(datos[c[0]]);if(c[2].startsWith('evento')&&datos[c[0]])datos[c[0]+'Txt']=evNom(datos[c[0]])}
+  if((sec==='prenda'||sec==='instrumento')&&datos.inventario){const k=norm(datos.inventario),o=regs(area,sec).find(r=>r.id!==id&&norm(r.d.inventario||'')===k);if(o){toast(`El nº de inventario ${datos.inventario} ya lo tiene ${sec==='prenda'?'otra prenda':'otro instrumento'} (${sec==='prenda'?o.d.prenda:fam(o.d.voz)})`);return}}
+  if(sec==='prenda'&&datos.asignado&&!datos.fechaEntrega&&!(id&&S.reg[id]?.d.asignado===datos.asignado))datos.fechaEntrega=dkey(new Date());
+  if(sec==='prenda'&&!datos.asignado)datos.fechaEntrega='';
   const fi=$('#rf-file')?.files[0];if(fi&&fi.size>20*1024*1024){toast('El documento pesa más de 20 MB');return}
   const btn=f.querySelector('.btn.pri');btn.disabled=true;btn.textContent=fi?'Subiendo…':'Guardando…';
   try{const r=await enviar('guardarRegistro',{area,sec,id,datos,quitarArchivo:!!$('#rf-quitar')?.checked,archivo:fi?{nombre:fi.name,tipo:fi.type||'application/octet-stream',datos:await b64(fi)}:null});S.reg[r.id]=r;close();toast('Guardado');render(true)}
