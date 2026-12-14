@@ -189,6 +189,10 @@ const ACCIONES = {
   invitacionMuestra: { gestor: true, run: invitacionMuestra_ },
   cambiarCorreo: { audita: true, escribe: true, gestor: true, run: cambiarCorreo_ },
   aceptarSolicitud: { audita: true, escribe: true, run: aceptarSolicitud_ },
+  solicitudEstado: { audita: true, escribe: true, run: solicitudEstado_ },
+  correoSolMuestra: { run: correoSolMuestra_ },
+  guardarPush: { audita: true, run: guardarPush_ },
+  probarPush: { run: probarPush_ },
   privacidad: { audita: true, escribe: true, run: privacidad_ },
   misDatos: { audita: true, run: misDatos_ },
   cerrarSesiones: { audita: true, run: cerrarSesiones_ },
@@ -299,6 +303,7 @@ function cargar_(req, yo) {
     registros: yo.ver ? registros_() : [],
     contratos: contratosPara_(yo),
     solicitudes: yo.ver && !accesoCompleto_(yo) ? { hoja: '', cabecera: [], filas: [], restringido: true } : yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
+    push: (function () { try { return puedeArea_(yo, 'secretaria') ? { pub: clavePush_().pub, mios: misPush_(yo.email) } : null; } catch (e) { return null; } })(),
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
     copias: yo.gestor ? estadoCopias_() : null,
     listados: yo.gestor || yo.dirMusical ? estadoListados_() : null
@@ -906,6 +911,7 @@ function enviarListadosPendientes() {
   try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
   try { avisosRRSS_(); } catch (err) { Logger.log('Avisos de RRSS: ' + err); }
   try { avisosPlazo_(); } catch (err) { Logger.log('Avisos de plazo: ' + err); }
+  try { avisosSolicitudes_(); } catch (err) { Logger.log('Avisos de solicitudes: ' + err); }
 }
 
 const LISTADO_INTENTOS = 3;    // si falla el envío, se reintenta en las siguientes pasadas
@@ -2077,14 +2083,333 @@ function aceptarSolicitud_(req, yo) {
     });
     d.ref = ref; d.estado = 'Aceptada'; d.fecha = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'); d.por = yo.email; d.componente = email;
     d.nombreTxt = (nombre + ' ' + txt_(c.apellidos)).trim(); d.motivo = '';
+    d.hist = (Array.isArray(d.hist) ? d.hist : []).concat([{ e: 'Aceptada', f: ahora_(), por: yo.email, c: '' }]).slice(-30);
     asegurarHoja_('Registros');
     const fila = { id: prev ? prev.id : Utilities.getUuid().slice(0, 13), area: 'secretaria', seccion: 'solicitudes', datos: JSON.stringify(d), actualizado: ahora_(), autor: yo.email };
     if (!prev) fila.creado = ahora_();
     upsert_('Registros', ['id'], fila);
-    let invitado = false;
-    if (req.invitar && email.indexOf('sin-correo-') !== 0) { try { invitar_({ email: email }); invitado = true; } catch (e) { Logger.log('Invitación tras aceptar solicitud: ' + e); } }
-    return { componente: email, invitado: invitado, registro: registros_().filter(function (r) { return r.id === fila.id; })[0] };
+    let invitado = false, bienvenida = [];
+    if (req.bienvenida) {
+      try { bienvenida = bienvenidaTrasAceptar_(email, ok(tutor) ? tutor : '', d.nombreTxt); } catch (e) { Logger.log('Bienvenida tras aceptar solicitud: ' + e); }
+      if (bienvenida.length) {
+        d.hist[d.hist.length - 1].c = bienvenida.join(', ');
+        fila.datos = JSON.stringify(d); upsert_('Registros', ['id'], fila);
+      }
+    } else if (req.invitar && email.indexOf('sin-correo-') !== 0) { try { invitar_({ email: email }); invitado = true; } catch (e) { Logger.log('Invitación tras aceptar solicitud: ' + e); } }
+    return { componente: email, invitado: invitado, bienvenida: bienvenida, registro: registros_().filter(function (r) { return r.id === fila.id; })[0] };
   }
+}
+
+/* Suscripciones de avisos: propiedad «push_<hash del endpoint>» = { e: correo, ep: endpoint, f: fecha }.
+   Solo pueden activarlas quienes gestionan Secretaría (titular y gestores). */
+function suscripcionesPush_() {
+  const props = PropertiesService.getScriptProperties().getProperties(), out = [];
+  Object.keys(props).forEach(function (k) {
+    if (k.indexOf('push_') !== 0 || k === 'push_vapid') return;
+    try { const s = JSON.parse(props[k]); s.k = k; out.push(s); } catch (e) {}
+  });
+  return out;
+}
+
+function guardarPush_(req, yo) {
+  if (!puedeArea_(yo, 'secretaria')) throw new Error('Los avisos de solicitudes son para Secretaría y los gestores');
+  const ep = String((req.sub && req.sub.endpoint) || req.endpoint || '');
+  if (!/^https:\/\/[^\s]{10,900}$/.test(ep)) throw new Error('Este navegador no ha dado una dirección de avisos válida');
+  const props = PropertiesService.getScriptProperties(), k = 'push_' + hash_(ep);
+  if (req.quitar) { props.deleteProperty(k); return { activo: false, mios: misPush_(yo.email) }; }
+  props.setProperty(k, JSON.stringify({ e: yo.email, ep: ep, f: ahora_() }));
+  return { activo: true, mios: misPush_(yo.email) };
+}
+
+function misPush_(email) { return suscripcionesPush_().filter(function (s) { return s.e === email; }).length; }
+
+/* Manda un aviso (sin contenido) a cada móvil suscrito de esas personas. Devuelve cuántos llegaron
+   al servicio de avisos. Las suscripciones caducadas (404/410) se borran solas. */
+function enviarPush_(emails) {
+  const props = PropertiesService.getScriptProperties();
+  let ok = 0;
+  suscripcionesPush_().forEach(function (s) {
+    if (emails.indexOf(s.e) < 0) return;
+    try {
+      const r = UrlFetchApp.fetch(s.ep, { method: 'post', headers: { TTL: '172800', Urgency: 'high', Authorization: vapidAuth_(s.ep) }, payload: '', muteHttpExceptions: true });
+      const c = r.getResponseCode();
+      if (c >= 200 && c < 300) ok++;
+      else if (c === 404 || c === 410) props.deleteProperty(s.k);
+      else Logger.log('Aviso push ' + c + ': ' + r.getContentText().slice(0, 300));
+    } catch (e) { Logger.log('Aviso push: ' + e); }
+  });
+  return ok;
+}
+
+/* Quién recibe el aviso de una solicitud nueva: el titular de Secretaría y los gestores
+   (solo les llega si han activado los avisos en su móvil). */
+function avisadosSolicitudes_() {
+  const out = [propietario_()];
+  filas_('Gestores').forEach(function (g) { if (g.email && out.indexOf(g.email) < 0) out.push(g.email); });
+  filas_('Componentes').forEach(function (c) { if (c.cargo === 'Secretario/RRSS' && out.indexOf(c.email) < 0) out.push(c.email); });
+  return out;
+}
+
+/* Activador de 5 minutos: por cada fila nueva del formulario, un aviso al móvil.
+   Si nadie tiene los avisos activados, va un correo al titular de Secretaría (o a la cuenta de la banda). */
+function avisosSolicitudes_() {
+  const so = solicitudes_(), n = (so.filas || []).length, props = PropertiesService.getScriptProperties();
+  const prev = props.getProperty('sol_n');
+  if (prev === null || !so.hoja || n < Number(prev)) { props.setProperty('sol_n', String(n)); return; }
+  const nuevas = n - Number(prev);
+  if (nuevas <= 0) return;
+  props.setProperty('sol_n', String(n));
+  let llegados = 0;
+  for (let i = 0; i < Math.min(nuevas, 10); i++) llegados += enviarPush_(avisadosSolicitudes_());
+  if (llegados) return;
+  const dest = [];
+  filas_('Componentes').forEach(function (c) { if (c.cargo === 'Secretario/RRSS') [c.email, c.emailContacto].forEach(function (m) { if (correoValido_(m) && m.indexOf('sin-correo-') !== 0 && dest.indexOf(m) < 0) dest.push(m); }); });
+  if (!dest.length) dest.push(propietario_());
+  MailApp.sendEmail({
+    to: dest.join(','), name: 'AM Cautivo',
+    subject: nuevas === 1 ? 'Nueva solicitud de incorporación' : nuevas + ' solicitudes nuevas de incorporación',
+    htmlBody: marcoCorreo_('<p style="margin:0 0 14px">' + (nuevas === 1 ? 'Ha llegado una solicitud nueva' : 'Han llegado ' + nuevas + ' solicitudes nuevas') + ' de incorporación a la agrupación.</p><p style="text-align:center;margin:22px 0"><a href="' + URL_APP + '#junta/secretaria/solicitudes" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:bold;display:inline-block">Revisar solicitudes</a></p><p style="margin:0 0 14px;color:#6b7280;font-size:13px">Te llega por correo porque nadie tiene activados los avisos en el móvil. Para recibirlos en el teléfono: Junta → Secretaría → Solicitudes → «Activar avisos en este móvil».</p>')
+  });
+}
+
+/* Prueba: un aviso a los móviles de quien lo pide. */
+function probarPush_(req, yo) {
+  if (!puedeArea_(yo, 'secretaria')) throw new Error('Los avisos de solicitudes son para Secretaría y los gestores');
+  return { llegados: enviarPush_([yo.email]), mios: misPush_(yo.email) };
+}
+
+/* ---------- Correos al solicitante ---------- */
+function marcoCorreo_(cuerpo) {
+  return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#272A30;max-width:560px;margin:0 auto">' +
+    '<div style="background:#0D0E10;color:#F3F4F6;padding:18px 22px;border-radius:10px 10px 0 0"><div style="font-size:18px;font-weight:bold">Agrupación Musical Cautivo</div><div style="color:#9CA3AF;font-size:13px">Toledo</div></div>' +
+    '<div style="border:1px solid #e5e7eb;border-top:0;padding:22px;border-radius:0 0 10px 10px">' + cuerpo + '</div></div>';
+}
+
+/* Textos de los correos de cada paso. q = { nombre, menor (la solicitud es de un menor y escribe su familia), voz } */
+function correoSolicitud_(tipo, q) {
+  const p = function (t) { return '<p style="margin:0 0 14px">' + t + '</p>'; };
+  const nom = esc_(String(q.nombre || '').trim()), pn = esc_(String(q.nombre || '').trim().split(/\s+/)[0] || '');
+  const menor = !!q.menor, voz = esc_(String(q.voz || '').trim());
+  const hola = p(menor ? 'Hola:' : 'Hola' + (pn ? ', ' + pn : '') + ':');
+  const firma = p('Un saludo,<br><b>Secretaría · Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
+  const v = function (tu, vos) { return menor ? vos : tu; };
+  let asunto, cuerpo;
+  if (tipo === 'estudio') {
+    asunto = v('Hemos recibido tu solicitud', 'Hemos recibido la solicitud de ' + (String(q.nombre || '').trim() || 'incorporación')) + ' · Agrupación Musical Cautivo';
+    cuerpo = hola +
+      p(v('Te confirmamos que hemos recibido tu solicitud de incorporación a la Agrupación Musical Cautivo de Toledo. Muchas gracias por tu interés en formar parte de nuestra familia musical.',
+          'Os confirmamos que hemos recibido la solicitud de incorporación de <b>' + nom + '</b> a la Agrupación Musical Cautivo de Toledo. Muchas gracias por vuestro interés en formar parte de nuestra familia musical.')) +
+      p('La solicitud ya está en manos de la <b>Dirección Musical</b> y de la <b>Presidencia</b>, que la están estudiando. En los próximos días, una persona de la Dirección Musical se pondrá en contacto ' +
+        v('contigo para conocerte y hablar de tu experiencia musical', 'con vosotros para conoceros y hablar de la experiencia musical de ' + (pn || 'vuestro hijo/a')) + (voz ? ' y de la cuerda de ' + voz : '') + '.') +
+      p(v('Mientras tanto no tienes que hacer nada más. Si quieres añadir algo a tu solicitud o tienes cualquier duda, puedes responder a este correo.',
+          'Mientras tanto no tenéis que hacer nada más. Si queréis añadir algo a la solicitud o tenéis cualquier duda, podéis responder a este correo.')) +
+      firma;
+  } else if (tipo === 'hueco') {
+    asunto = 'Solicitud de incorporación' + (menor && q.nombre ? ' de ' + q.nombre : '') + ' · Agrupación Musical Cautivo';
+    cuerpo = hola +
+      p(v('Muchas gracias por el interés que has mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos has dedicado durante estos días.',
+          'Muchas gracias por el interés que habéis mostrado en que ' + (pn || 'vuestro hijo/a') + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos habéis dedicado durante estos días.')) +
+      p(v('Lamentamos informarte', 'Lamentamos informaros') + ' de que, en este momento, <b>no disponemos de hueco en ' + (voz ? 'la cuerda de ' + voz : v('tu cuerda musical', 'su cuerda musical')) + '</b>.') +
+      p('La solicitud no se pierde: queda guardada en nuestra <b>lista de espera</b> y, en cuanto se libere una plaza en ' + v('tu', 'su') + ' cuerda, la Dirección Musical se pondrá en contacto ' + v('contigo', 'con vosotros') + '.') +
+      p(v('Si mientras tanto cambian tus datos de contacto o ya no te interesa, te agradeceremos que nos lo comuniques respondiendo a este correo.',
+          'Si mientras tanto cambian vuestros datos de contacto o ya no os interesa, os agradeceremos que nos lo comuniquéis respondiendo a este correo.')) +
+      firma;
+  } else if (tipo === 'descarte') {
+    asunto = 'Solicitud de incorporación' + (menor && q.nombre ? ' de ' + q.nombre : '') + ' · Agrupación Musical Cautivo';
+    cuerpo = hola +
+      p(v('Muchas gracias por el interés que has mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos has dedicado.',
+          'Muchas gracias por el interés que habéis mostrado en que ' + (pn || 'vuestro hijo/a') + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos habéis dedicado.')) +
+      p(v('Sentimos comunicarte', 'Sentimos comunicaros') + ' que, tras estudiar la solicitud, en este momento <b>no disponemos de plazas que se ajusten a ella</b>.') +
+      p(v('Te agradecemos sinceramente tu interés y te deseamos lo mejor en tu camino musical. Las puertas de la agrupación siguen abiertas y será un placer verte en nuestras actuaciones.',
+          'Os agradecemos sinceramente vuestro interés y os deseamos lo mejor en el camino musical de ' + (pn || 'vuestro hijo/a') + '. Las puertas de la agrupación siguen abiertas y será un placer veros en nuestras actuaciones.')) +
+      firma;
+  } else throw new Error('Tipo de correo no válido');
+  return { asunto: asunto, html: marcoCorreo_(cuerpo) };
+}
+
+/* Correo de bienvenida tras aceptar: enhorabuena + alta en la app + qué hacer ahora. r como en destinatariosInv_. */
+function mensajeBienvenida_(r, solicitante) {
+  const nom = primerNombre_(r), tutor = r.hijos && r.hijos.length > 0;
+  const quien = esc_(String(solicitante || (r.hijos || [])[0] || '').trim());
+  const p = function (t) { return '<p style="margin:0 0 14px">' + t + '</p>'; };
+  const h = function (t) { return '<h3 style="font-size:16px;margin:22px 0 8px;color:#0D0E10">' + t + '</h3>'; };
+  const ol = function (a) { return '<ol style="margin:0 0 14px;padding-left:22px">' + a.map(function (x) { return '<li style="margin:0 0 8px">' + x + '</li>'; }).join('') + '</ol>'; };
+  const asunto = tutor ? '¡Enhorabuena! ' + (solicitante || 'Vuestro hijo/a') + ' ya forma parte de la Agrupación Musical Cautivo' : '¡Enhorabuena! Ya formas parte de la Agrupación Musical Cautivo';
+  const cuerpo = p('Hola' + (nom ? ', ' + esc_(nom) : '') + ':') +
+    (tutor
+      ? p('¡Enhorabuena! Nos alegra comunicaros que la solicitud de <b>' + quien + '</b> ha sido <b>aceptada</b> y que desde hoy forma parte de la Agrupación Musical Cautivo de Toledo. ¡Bienvenidos a la familia!') +
+        p('Acabamos de dar de alta a ' + quien + ' en la <b>aplicación de gestión de la agrupación</b>. Como tutor/a, desde ella podrás ver el calendario de ensayos y actuaciones y confirmar su asistencia, consultar sus partituras y su sitio en cada formación, y mantener sus datos al día.')
+      : p('¡Enhorabuena! Nos alegra comunicarte que tu solicitud ha sido <b>aceptada</b> y que desde hoy formas parte de la Agrupación Musical Cautivo de Toledo. ¡Bienvenido/a a la familia!') +
+        p('Acabamos de darte de alta en la <b>aplicación de gestión de la agrupación</b>. Desde ella verás el calendario de ensayos y actuaciones y confirmarás tu asistencia, descargarás las partituras de tu voz, verás tu sitio en cada formación y mantendrás tus datos al día.')) +
+    '<p style="text-align:center;margin:22px 0"><a href="' + URL_APP + '" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:bold;display:inline-block">Entrar en la app</a></p>' +
+    h('Qué tienes que hacer ahora') +
+    ol([
+      '<b>Instala la app en tu móvil.</b> Abre el botón de arriba y:<br>· <b>Android:</b> con Chrome, toca el menú ⋮ y elige «Instalar aplicación» (o «Añadir a pantalla de inicio»).<br>· <b>iPhone:</b> con Safari, toca el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio».',
+      '<b>Entra con este correo: ' + esc_(r.email) + '.</b> Si es de Gmail, pulsa «Iniciar sesión con Google». Si es de otro tipo (Hotmail, Outlook, iCloud, Yahoo…), pulsa «Entrar con un código por correo» y te llegará un código de 6 dígitos (si no lo ves, mira en el correo no deseado).',
+      tutor
+        ? '<b>Rellena los datos.</b> La primera vez, la app te pedirá tus datos como tutor/a (nombre y teléfono) y después la ficha de ' + quien + ': fecha de nacimiento, teléfono, voz, chaqueta, instrumento… Es obligatorio completarla.'
+        : '<b>Rellena tu ficha.</b> La primera vez, la app te pedirá tus datos personales: fecha de nacimiento, teléfono, voz, chaqueta, instrumento… Es obligatorio completarla.',
+      '<b>Revisa bien los datos antes de guardar:</b> una vez guardada, la ficha queda bloqueada y solo la junta puede modificarla.',
+      '<b>Lee el aviso de privacidad</b> que aparece al entrar y decide si autorizas las fotos y vídeos.',
+      '<b>Mira el próximo ensayo</b> en Inicio o en el Calendario y confirma ' + (tutor ? 'si asistirá' : 'tu asistencia') + '.'
+    ]) +
+    p('La sesión se queda abierta; solo tendrás que volver a entrar si pasas 90 días sin usarla. Si tienes cualquier problema, responde a este correo.') +
+    p('¡Nos vemos en el ensayo!<br><b>Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
+  return { asunto: asunto, html: marcoCorreo_(cuerpo) };
+}
+
+/* Correos que aparecen en la fila del formulario (solo a esos se puede escribir desde aquí). */
+function filaSolicitud_(ref) {
+  const so = solicitudes_();
+  const f = (so.filas || []).filter(function (x) { return x[0] + '|' + (x[1] || '') === ref; })[0];
+  if (!f) throw new Error('No se encuentra esa solicitud en el formulario');
+  const correos = [];
+  f.forEach(function (v) { v = String(v || '').trim().toLowerCase(); if (correoValido_(v) && correos.indexOf(v) < 0 && v !== propietario_()) correos.push(v); });
+  return { fila: f, correos: correos };
+}
+
+const SOL_CORREO = { Comunicada: 'estudio', Hueco: 'hueco', Rechazada: 'descarte' };
+const SOL_ESTADOS = ['Pendiente', 'Comunicada', 'Valoracion', 'Hueco', 'Rechazada'];
+
+/* Vista previa del correo de un paso (no envía nada). */
+function correoSolMuestra_(req, yo) {
+  if (!accesoCompleto_(yo) && !puedeArea_(yo, 'secretaria')) throw new Error('Sin permiso');
+  const q = { nombre: txt_(req.nombre).slice(0, 120), menor: !!req.menor, voz: txt_(req.voz).slice(0, 60) };
+  if (req.tipo === 'bienvenida') {
+    const m = mensajeBienvenida_({ email: String(req.email || 'tu correo'), nombre: req.menor ? txt_(req.tutorNombre) : q.nombre, hijos: req.menor ? [q.nombre] : [] }, q.nombre);
+    return { asunto: m.asunto, html: m.html };
+  }
+  const m = correoSolicitud_(req.tipo, q);
+  let para = [];
+  try { para = filaSolicitud_(txt_(req.ref)).correos; } catch (e) {}
+  return { asunto: m.asunto, html: m.html, para: para };
+}
+
+/* Cambia el paso de una solicitud y, si toca, manda el correo al solicitante (a los correos del formulario).
+   Si el correo falla, no se cambia nada. */
+function solicitudEstado_(req, yo) {
+  if (!puedeArea_(yo, 'secretaria')) throw new Error('Solo el titular de Secretaría y los gestores pueden cambiar las solicitudes');
+  const ref = txt_(req.ref), estado = String(req.estado || '');
+  if (!ref) throw new Error('Solicitud no válida');
+  if (SOL_ESTADOS.indexOf(estado) < 0) throw new Error('Paso no válido');
+  asegurarHoja_('Registros');
+  let prev = null, d = {};
+  filas_('Registros').forEach(function (r) { if (r.area === 'secretaria' && r.seccion === 'solicitudes') { try { const x = JSON.parse(r.datos || '{}'); if (x.ref === ref) { prev = r; d = x; } } catch (e) {} } });
+  if (d.estado === 'Aceptada') throw new Error('Esta solicitud ya está aceptada');
+  let correo = '', para = [];
+  if (SOL_CORREO[estado] && req.enviar) {
+    para = filaSolicitud_(ref).correos;
+    if (!para.length) throw new Error('El formulario no tiene ningún correo al que escribir. Desmarca «Enviar el correo» para cambiar el paso sin avisar.');
+    const m = correoSolicitud_(SOL_CORREO[estado], { nombre: txt_(req.nombre).slice(0, 120), menor: !!req.menor, voz: txt_(req.voz).slice(0, 60) });
+    try { MailApp.sendEmail({ to: para.join(','), subject: m.asunto, htmlBody: m.html, name: 'AM Cautivo · Secretaría', replyTo: propietario_() }); }
+    catch (err) { throw new Error('No se ha podido enviar el correo, así que la solicitud sigue como estaba. ' + explicarErrorCorreo_(err)); }
+    correo = SOL_CORREO[estado];
+  }
+  const hist = Array.isArray(d.hist) ? d.hist : [];
+  hist.push({ e: estado, f: ahora_(), por: yo.email, c: correo ? para.join(', ') : '' });
+  d.ref = ref; d.estado = estado; d.hist = hist.slice(-30);
+  if (estado === 'Rechazada') { d.motivo = txt_(req.motivo).slice(0, 1000); d.fecha = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'); d.por = yo.email; }
+  else if (estado !== 'Hueco') { d.motivo = ''; if (estado === 'Pendiente' || estado === 'Valoracion') { d.fecha = ''; d.por = ''; } }
+  if (estado === 'Hueco') { d.fecha = Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'); d.por = yo.email; d.cuerda = txt_(req.voz).slice(0, 60); }
+  const fila = { id: prev ? prev.id : Utilities.getUuid().slice(0, 13), area: 'secretaria', seccion: 'solicitudes', datos: JSON.stringify(d), actualizado: ahora_(), autor: yo.email };
+  if (!prev) fila.creado = ahora_();
+  upsert_('Registros', ['id'], fila);
+  return { enviado: correo ? para : [], registro: registros_().filter(function (r) { return r.id === fila.id; })[0] };
+}
+
+/* Tras aceptar: correo de enhorabuena al nuevo componente (y/o a su tutor/a), que sirve también de invitación. */
+function bienvenidaTrasAceptar_(email, tutor, solicitante) {
+  const todos = destinatariosInv_(), env = [];
+  todos.forEach(function (r) {
+    if (r.email !== email && r.email !== tutor) return;
+    if (r.email.indexOf('sin-correo-') === 0) return;
+    const m = mensajeBienvenida_(r, solicitante);
+    try {
+      MailApp.sendEmail({ to: r.email, subject: m.asunto, htmlBody: m.html, name: 'AM Cautivo', replyTo: propietario_() });
+      guardarInv_(r.email, 'enviada'); env.push(r.email);
+    } catch (err) { guardarInv_(r.email, 'error', explicarErrorCorreo_(err)); }
+  });
+  return env;
+}
+
+/* ------------------------------------------------------------------ */
+/* Avisos al móvil (notificaciones «push» de la app instalada)          */
+/* ------------------------------------------------------------------ */
+/* Estándar Web Push con clave VAPID (ES256), sin servicios externos: la clave se crea sola la
+   primera vez y se guarda en las propiedades del script. Los avisos van SIN contenido (el móvil
+   muestra un texto fijo), así no hace falta cifrar nada y ningún dato personal sale de Google
+   hacia el servicio de notificaciones (Google, Apple o Mozilla según el móvil). */
+const P256_ = (function () {
+  const B = function (h) { return BigInt('0x' + h); }, Z = BigInt(0), U = BigInt(1), D2 = BigInt(2), D3 = BigInt(3);
+  const p = B('ffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+  const n = B('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  const G = [B('6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'), B('4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')];
+  const md = function (a, m) { const r = a % m; return r < Z ? r + m : r; };
+  const inv = function (a, m) { let t = Z, nt = U, r = m, nr = md(a, m); while (nr !== Z) { const q = r / nr; let x = t - q * nt; t = nt; nt = x; x = r - q * nr; r = nr; nr = x; } return md(t, m); };
+  const add = function (P, Q) {
+    if (!P) return Q; if (!Q) return P;
+    let l;
+    if (P[0] === Q[0]) { if (md(P[1] + Q[1], p) === Z) return null; l = md(D3 * P[0] * P[0] - D3, p) * inv(D2 * P[1], p); }
+    else l = md(Q[1] - P[1], p) * inv(Q[0] - P[0], p);
+    l = md(l, p); const x = md(l * l - P[0] - Q[0], p); return [x, md(l * (P[0] - x) - P[1], p)];
+  };
+  const mul = function (k, P) { let R = null, A = P; while (k > Z) { if (k & U) R = add(R, A); A = add(A, A); k >>= U; } return R; };
+  const aInt = function (b) { let x = Z; for (let i = 0; i < b.length; i++) x = (x << BigInt(8)) | BigInt(b[i] & 255); return x; };
+  const aBytes = function (x) { const o = []; for (let i = 0; i < 32; i++) { o.unshift(Number(x & BigInt(255))); x >>= BigInt(8); } return o; };
+  return { n: n, G: G, mul: mul, inv: inv, md: md, aInt: aInt, aBytes: aBytes, Z: Z, U: U };
+})();
+
+/* Firma ECDSA P-256 con nonce determinista (RFC 6979, HMAC-SHA256). hmac(k, m) y los
+   resultados son listas de bytes 0..255. Devuelve r||s (64 bytes), como pide JWT ES256. */
+function firmarP256_(hash, d, hmac) {
+  const c = P256_, h = c.md(c.aInt(hash), c.n), x = c.aBytes(d), hb = c.aBytes(h);
+  let V = [], K = [];
+  for (let i = 0; i < 32; i++) { V.push(1); K.push(0); }
+  K = hmac(K, V.concat([0], x, hb)); V = hmac(K, V);
+  K = hmac(K, V.concat([1], x, hb)); V = hmac(K, V);
+  for (;;) {
+    V = hmac(K, V);
+    const k = c.aInt(V);
+    if (k > c.Z && k < c.n) {
+      const r = c.md(c.mul(k, c.G)[0], c.n);
+      const s = c.md(c.inv(k, c.n) * (h + r * d), c.n);
+      if (r !== c.Z && s !== c.Z) return c.aBytes(r).concat(c.aBytes(s));
+    }
+    K = hmac(K, V.concat([0])); V = hmac(K, V);
+  }
+}
+
+function bytesSin_(b) { return b.map(function (x) { return (x & 255) > 127 ? (x & 255) - 256 : (x & 255); }); }
+function bytesCon_(b) { return Array.prototype.map.call(b, function (x) { return x & 255; }); }
+function b64u_(b) { return Utilities.base64EncodeWebSafe(bytesSin_(b)).replace(/=+$/, ''); }
+function hmacGas_(k, m) { return bytesCon_(Utilities.computeHmacSignature(Utilities.MacAlgorithm.HMAC_SHA_256, bytesSin_(m), bytesSin_(k))); }
+function sha256Gas_(b) { return bytesCon_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytesSin_(b))); }
+function asciiBytes_(s) { const o = []; for (let i = 0; i < s.length; i++) o.push(s.charCodeAt(i) & 255); return o; }
+
+/* Clave VAPID de la app: se crea la primera vez. Devuelve { d (BigInt), pub (base64url, 65 bytes) }. */
+function clavePush_() {
+  const props = PropertiesService.getScriptProperties();
+  let j = null;
+  try { j = JSON.parse(props.getProperty('push_vapid') || 'null'); } catch (e) {}
+  if (!j || !j.d || !j.pub) {
+    const c = P256_;
+    let d = c.Z;
+    while (d === c.Z) d = c.md(c.aInt(sha256Gas_(asciiBytes_(Utilities.getUuid() + Utilities.getUuid() + Date.now() + Math.random()))), c.n);
+    const P = c.mul(d, c.G);
+    j = { d: d.toString(16), pub: b64u_([4].concat(c.aBytes(P[0]), c.aBytes(P[1]))) };
+    props.setProperty('push_vapid', JSON.stringify(j));
+  }
+  return { d: BigInt('0x' + j.d), pub: j.pub };
+}
+
+/* Cabecera «Authorization» VAPID para un servicio de avisos (aud = su origen). */
+function vapidAuth_(endpoint) {
+  const k = clavePush_();
+  const aud = String(endpoint).replace(/^(https:\/\/[^\/]+).*$/, '$1');
+  const cab = b64u_(asciiBytes_(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+  const dat = b64u_(asciiBytes_(JSON.stringify({ aud: aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'mailto:' + (propietario_() || 'amcautivo.toledo@gmail.com') })));
+  const firma = firmarP256_(sha256Gas_(asciiBytes_(cab + '.' + dat)), k.d, hmacGas_);
+  return 'vapid t=' + cab + '.' + dat + '.' + b64u_(firma) + ', k=' + k.pub;
 }
 
 /* RRSS: a la fecha y hora de cada publicación planificada (con «avisar» marcado y sin publicar),
@@ -2603,6 +2928,8 @@ function detalleAuditoria_(req, yo) {
   if (a === 'cambiarCorreo') return 'cambia el correo ' + req.antes + ' por ' + req.nuevo + (req.invitar ? ' y le invita' : '');
   if (a === 'invitar') return req.email ? 'a ' + req.email : 'invitaciones pendientes';
   if (a === 'aceptarSolicitud') return 'solicitud ' + (req.ref || '');
+  if (a === 'solicitudEstado') return 'solicitud ' + (req.ref || '') + ' → ' + (req.estado || '') + (req.enviar ? ' (con correo)' : '');
+  if (a === 'guardarPush') return req.quitar ? 'desactiva avisos en un móvil' : 'activa avisos en un móvil';
   if (a === 'confidencialidad') return 'acepta el compromiso de confidencialidad ' + CONF_VER + ' (' + rolConf_(yo) + ')';
   return req.email ? String(req.email) : '';
 }
