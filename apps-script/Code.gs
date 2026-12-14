@@ -26,7 +26,8 @@ const HOJAS = {
   Formaciones: ['id', 'tipo', 'evento', 'config', 'asig', 'actualizado'],
   Marchas: ['id', 'titulo', 'compositor', 'repertorios', 'guionId', 'guionNombre', 'notas', 'actualizado'],
   Registros: ['id', 'area', 'seccion', 'datos', 'fileId', 'fileNombre', 'fileTipo', 'creado', 'actualizado', 'autor'],
-  Auditoria: ['fecha', 'usuario', 'accion', 'detalle']
+  Auditoria: ['fecha', 'usuario', 'accion', 'detalle'],
+  Contratos: ['id', 'tipo', 'miembro', 'nombre', 'items', 'plazo', 'accesorios', 'estado', 'generado', 'generadoPor', 'avisado', 'firmante', 'firmanteEmail', 'firmadoEl', 'fileId', 'fileNombre', 'huella', 'anulado']
 };
 /* Ámbitos de la junta y cargos titulares: el titular y los gestores modifican; el resto de la junta consulta. */
 const AREA_CARGOS = { direccion: ['Dirección Musical'], presidencia: ['Presidente', 'Vicepresidente'], secretaria: ['Secretario/RRSS'], tesoreria: ['Tesorero'], uniformidad: ['Uniformidad'], instrumentacion: ['Instrumentos'], comunicacion: ['Comunicación'], protocolo: ['Protocolo'] };
@@ -192,7 +193,14 @@ const ACCIONES = {
   misDatos: { audita: true, run: misDatos_ },
   cerrarSesiones: { audita: true, run: cerrarSesiones_ },
   auditoria: { gestor: true, run: verAuditoria_ },
-  confidencialidad: { audita: true, escribe: true, run: confidencialidad_ }
+  confidencialidad: { audita: true, escribe: true, run: confidencialidad_ },
+  generarContrato: { audita: true, escribe: true, run: generarContrato_ },
+  reenviarAvisoContrato: { audita: true, run: reenviarAvisoContrato_ },
+  anularContrato: { audita: true, escribe: true, run: anularContrato_ },
+  contratoTexto: { run: contratoTexto_ },
+  firmarContrato: { audita: true, escribe: true, run: firmarContrato_ },
+  archivoContrato: { audita: true, run: archivoContrato_ },
+  guardarDatosContrato: { audita: true, escribe: true, run: guardarDatosContrato_ }
 };
 
 /* ------------------------------------------------------------------ */
@@ -289,6 +297,7 @@ function cargar_(req, yo) {
     // Para el libro de partituras: qué obra va en cada repertorio (solo títulos), para todos
     repertorio: marchas_().map(function (m) { return { titulo: m.titulo, repertorios: m.repertorios }; }),
     registros: yo.ver ? registros_() : [],
+    contratos: contratosPara_(yo),
     solicitudes: yo.ver && !accesoCompleto_(yo) ? { hoja: '', cabecera: [], filas: [], restringido: true } : yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
     copias: yo.gestor ? estadoCopias_() : null,
@@ -1659,6 +1668,346 @@ function borrarRegistro_(req, yo) {
   return true;
 }
 
+/* ------------------------------------------------------------------ */
+/* Contratos de préstamo de uniforme e instrumento                     */
+/* ------------------------------------------------------------------ */
+/* La junta (Uniformidad o Instrumentos, y los gestores) genera el contrato de un músico con las prendas
+   o el instrumento que tiene en cesión. El músico (o su padre, madre o tutor/a si es menor) lo lee en la app,
+   escribe su DNI y domicilio, firma con el dedo y acepta. El servidor monta el PDF firmado, lo guarda en
+   «Documentos junta AM Cautivo» y lo manda por correo. El DNI y el domicilio solo quedan dentro del PDF. */
+const CONTRATO_AREA = { uniforme: 'uniformidad', instrumento: 'instrumentacion' };
+const CONTRATO_SEC = { uniforme: 'prenda', instrumento: 'instrumento' };
+const FIRMA_BANDA = 'Agrupación Musical Cautivo - Toledo';
+const ESTADOS_ENTREGA = ['Nuevo', 'Buen estado', 'Con desperfectos'];
+
+function contratos_() {
+  asegurarHoja_('Contratos');
+  return filas_('Contratos').map(function (c) { try { c.items = JSON.parse(c.items || '[]'); } catch (e) { c.items = []; } return c; });
+}
+/* Lo que ve la app de cada contrato (sin la huella completa ni datos de la firma). */
+function contratoPub_(c) {
+  return { id: c.id, tipo: c.tipo, miembro: c.miembro, nombre: c.nombre, items: c.items, plazo: c.plazo, accesorios: c.accesorios, estado: c.estado,
+    generado: c.generado, generadoPor: c.generadoPor, avisado: c.avisado, firmante: c.firmante, firmanteEmail: c.firmanteEmail, firmadoEl: c.firmadoEl,
+    pdf: c.fileId ? 'si' : '', anulado: c.anulado };
+}
+/* Contratos para «cargar»: la junta ve todos; cada componente o tutor, los suyos y los de sus menores. */
+function contratosPara_(yo) {
+  if (!SpreadsheetApp.getActive().getSheetByName('Contratos')) return [];
+  const personas = [yo.email].concat(yo.tutelados || []);
+  return contratos_().filter(function (c) { return yo.ver || personas.indexOf(c.miembro) >= 0; }).map(contratoPub_);
+}
+function puedeContrato_(yo, tipo) {
+  if (!CONTRATO_AREA[tipo]) throw new Error('Tipo de contrato no válido');
+  return puedeArea_(yo, CONTRATO_AREA[tipo]);
+}
+function fichaDe_(email) { return filas_('Componentes').filter(function (c) { return c.email === email; })[0] || null; }
+function hoyISO_() { return Utilities.formatDate(new Date(), 'Europe/Madrid', 'yyyy-MM-dd'); }
+function menorHoy_(comp) { return esMenor_(comp && comp.nacimiento, hoyISO_()); }
+function nombreFicha_(c) { return c ? ((c.nombre || '') + ' ' + (c.apellidos || '')).trim() || c.email : ''; }
+const esCorreo_ = function (m) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m || '') && String(m).indexOf('sin-correo') !== 0; };
+/* Quién firma: el propio músico si es mayor de edad; si es menor, cualquiera de sus tutores. */
+function firmantesDe_(comp) {
+  if (!comp) return [];
+  return (menorHoy_(comp) ? tutoresDe_(comp) : [comp.email]).filter(esCorreo_);
+}
+function cfgContrato_() {
+  const cfg = {};
+  filas_('Config').forEach(function (r) { cfg[r.clave] = r.valor; });
+  const pres = componentes_().filter(function (c) { return c.cargo === 'Presidente'; })[0];
+  return { domicilio: cfg.contratoDomicilio || '', cif: cfg.contratoCif || '', presidente: cfg.contratoPresidente || nombreFicha_(pres) || '', plazo: Number(cfg.contratoPlazo) || 15 };
+}
+function guardarDatosContrato_(req, yo) {
+  if (!yo.gestor && yo.cargo !== 'Presidente') throw new Error('Solo los gestores y el Presidente pueden cambiar los datos de los contratos');
+  const d = req.datos || {};
+  const plazo = Math.round(Number(d.plazo));
+  if (d.plazo !== undefined && d.plazo !== '' && !(plazo >= 1 && plazo <= 365)) throw new Error('El plazo de devolución tiene que estar entre 1 y 365 días');
+  upsert_('Config', ['clave'], { clave: 'contratoDomicilio', valor: txt_(d.domicilio).slice(0, 200) });
+  upsert_('Config', ['clave'], { clave: 'contratoCif', valor: txt_(d.cif).toUpperCase().slice(0, 20) });
+  upsert_('Config', ['clave'], { clave: 'contratoPresidente', valor: txt_(d.presidente).slice(0, 120) });
+  upsert_('Config', ['clave'], { clave: 'contratoPlazo', valor: d.plazo === '' || d.plazo === undefined ? '' : String(plazo) });
+  return cfgContrato_();
+}
+
+/* Generar un contrato (queda «pendiente de firma») y avisar por correo a quien tiene que firmarlo. */
+function generarContrato_(req, yo) {
+  const tipo = txt_(req.tipo);
+  if (!puedeContrato_(yo, tipo)) throw new Error('Solo el titular del cargo y los gestores pueden generar estos contratos');
+  asegurarHoja_('Contratos');
+  const miembro = String(req.miembro || '').trim().toLowerCase();
+  const comp = componentes_().filter(function (c) { return c.email === miembro; })[0];
+  if (!comp) throw new Error('Esa persona no está en Componentes');
+  const pedidos = (req.items || []).slice(0, 20);
+  if (!pedidos.length) throw new Error('Elige al menos ' + (tipo === 'uniforme' ? 'una prenda' : 'un instrumento'));
+  if (tipo === 'instrumento' && pedidos.length > 1) throw new Error('Cada instrumento lleva su propio contrato');
+  const regs = registros_(), vivos = contratos_().filter(function (c) { return c.miembro === miembro && (c.estado === 'pendiente' || c.estado === 'firmado'); });
+  const items = pedidos.map(function (p) {
+    const r = regs.filter(function (x) { return x.id === p.id; })[0];
+    if (!r || r.area !== CONTRATO_AREA[tipo] || r.sec !== CONTRATO_SEC[tipo]) throw new Error('Hay un elemento que ya no existe. Pulsa «Actualizar».');
+    if (String(r.d.asignado || '').toLowerCase() !== miembro) throw new Error('Hay un elemento que ya no está cedido a ' + nombreFicha_(comp) + '. Pulsa «Actualizar».');
+    if (vivos.some(function (c) { return c.items.some(function (i) { return i.id === r.id; }); })) throw new Error((tipo === 'uniforme' ? (r.d.prenda || 'La prenda') + ' nº ' + (r.d.inventario || '') : 'Ese instrumento') + ' ya está en otro contrato pendiente o firmado de esta persona.');
+    const est = ESTADOS_ENTREGA.indexOf(p.estado) >= 0 ? p.estado : 'Buen estado';
+    const it = { id: r.id, estado: est, desperfectos: est === 'Con desperfectos' ? txt_(p.desperfectos).slice(0, 300) : '' };
+    if (tipo === 'uniforme') { it.prenda = r.d.prenda || ''; it.talla = r.d.talla || ''; it.inventario = r.d.inventario || ''; }
+    else { it.instrumento = (r.d.voz || '').replace(/^Trompeta.*/, 'Trompeta') + (r.d.instrumento ? ' (' + r.d.instrumento + ')' : ''); it.marca = r.d.marca || ''; it.serie = r.d.serie || ''; it.inventario = r.d.inventario || ''; }
+    return it;
+  });
+  const plazo = Math.round(Number(req.plazo)) || cfgContrato_().plazo;
+  if (!(plazo >= 1 && plazo <= 365)) throw new Error('El plazo de devolución tiene que estar entre 1 y 365 días');
+  const fila = { id: 'ct' + Utilities.getUuid().replace(/-/g, '').slice(0, 10), tipo: tipo, miembro: miembro, nombre: nombreFicha_(comp), items: JSON.stringify(items),
+    plazo: String(plazo), accesorios: tipo === 'instrumento' ? txt_(req.accesorios).slice(0, 300) : '', estado: 'pendiente', generado: ahora_(), generadoPor: yo.email,
+    avisado: '', firmante: '', firmanteEmail: '', firmadoEl: '', fileId: '', fileNombre: '', huella: '', anulado: '' };
+  upsert_('Contratos', ['id'], fila);
+  fila.avisado = avisarContrato_(fila, comp);
+  upsert_('Contratos', ['id'], { id: fila.id, avisado: fila.avisado });
+  fila.items = items;
+  return contratoPub_(fila);
+}
+function tipoTxt_(t) { return t === 'uniforme' ? 'uniforme' : 'instrumento'; }
+function avisarContrato_(c, comp) {
+  const dest = firmantesDe_(comp);
+  if (!dest.length) return '';
+  const menor = menorHoy_(comp);
+  try {
+    MailApp.sendEmail({
+      to: dest.join(','), name: 'AM Cautivo', replyTo: propietario_(),
+      subject: 'Contrato de préstamo de ' + tipoTxt_(c.tipo) + ' pendiente de firmar' + (menor ? ' · ' + c.nombre : ''),
+      htmlBody: '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#272A30;max-width:560px">' +
+        '<p>Hola:</p><p>La Agrupación ha preparado el <b>contrato de préstamo de ' + tipoTxt_(c.tipo) + '</b> ' + (menor ? 'de <b>' + esc_(c.nombre) + '</b>' : 'a tu nombre') + '.</p>' +
+        '<p>Para firmarlo, entra en la app: verás el aviso en <b>Inicio</b>. Podrás leerlo entero; después escribe ' + (menor ? 'tus datos y los del menor' : 'tu DNI y tu domicilio') + ' y firma con el dedo o el ratón. Te llegará una copia firmada a este correo.</p>' +
+        '<p style="margin:22px 0"><a href="' + URL_APP + '" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:12px 24px;border-radius:999px;font-weight:bold">Abrir la app</a></p>' +
+        '<p style="color:#6b7280;font-size:13px">#SuenaLaImperial</p></div>'
+    });
+    return dest.join(', ') + ' · ' + ahora_();
+  } catch (e) { anotarError_('avisarContrato', String(e)); return ''; }
+}
+function reenviarAvisoContrato_(req, yo) {
+  const c = contratos_().filter(function (x) { return x.id === req.id; })[0];
+  if (!c || c.estado !== 'pendiente') throw new Error('Ese contrato ya no está pendiente de firma');
+  if (!puedeContrato_(yo, c.tipo)) throw new Error('Solo el titular del cargo y los gestores pueden hacerlo');
+  const comp = fichaDe_(c.miembro), dest = firmantesDe_(comp);
+  if (!dest.length) throw new Error('No hay ningún correo al que avisar: ' + (comp && menorHoy_(comp) ? 'el menor no tiene tutor con correo.' : 'esta persona no tiene correo de acceso.'));
+  const av = avisarContrato_(c, comp);
+  if (!av) throw new Error('No se pudo enviar el correo. Inténtalo más tarde.');
+  upsert_('Contratos', ['id'], { id: c.id, avisado: av });
+  c.avisado = av;
+  return contratoPub_(c);
+}
+function anularContrato_(req, yo) {
+  const c = contratos_().filter(function (x) { return x.id === req.id; })[0];
+  if (!c) throw new Error('El contrato ya no existe');
+  if (!puedeContrato_(yo, c.tipo)) throw new Error('Solo el titular del cargo y los gestores pueden anular contratos');
+  if (c.estado === 'anulado') return contratoPub_(c);
+  c.estado = 'anulado'; c.anulado = ahora_() + ' · ' + yo.email + (req.motivo ? ' · ' + txt_(req.motivo).slice(0, 200) : '');
+  upsert_('Contratos', ['id'], { id: c.id, estado: c.estado, anulado: c.anulado });   // el PDF firmado, si lo hay, se conserva
+  return contratoPub_(c);
+}
+
+/* Texto del contrato. Sin «f» es la vista previa (los datos de la firma salen en blanco). */
+function contratoHtml_(c, comp, f) {
+  const cfg = cfgContrato_(), uni = c.tipo === 'uniforme', menor = menorHoy_(comp);
+  const e = esc_, hueco = '<span style="color:#9CA3AF">……………………………</span>';
+  const v = function (x) { return x ? '<b>' + e(x) + '</b>' : hueco; };
+  const P = function (t, st) { return '<p style="margin:0 0 9px;text-align:justify' + (st ? ';' + st : '') + '">' + t + '</p>'; };
+  const H = function (t) { return '<h2 style="font-family:Georgia,\'Times New Roman\',serif;font-weight:normal;font-size:17px;text-align:center;letter-spacing:.5px;margin:20px 0 10px">' + t + '</h2>'; };
+  const C = function (t) { return '<h3 style="font-family:Georgia,\'Times New Roman\',serif;font-size:13.5px;margin:14px 0 6px">' + t + '</h3>'; };
+  const UL = function (a) { return '<ul style="margin:0 0 9px;padding-left:20px">' + a.map(function (x) { return '<li style="margin:0 0 4px">' + x + '</li>'; }).join('') + '</ul>'; };
+  const fecha = f ? f.fecha : null;
+  const nomMus = nombreFicha_(comp) || c.nombre;
+  const it = c.items || [];
+  const estTxt = function (i) { return e(i.estado || 'Buen estado') + (i.estado === 'Con desperfectos' && i.desperfectos ? ': ' + e(i.desperfectos) : ''); };
+  let h = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:11.5px;line-height:1.5;color:#1f2125">';
+  h += (f && f.escudo ? '<img src="' + f.escudo + '" style="width:46px;height:auto">' : '') +
+    '<h1 style="font-family:Georgia,\'Times New Roman\',serif;font-weight:normal;font-size:24px;text-align:center;margin:6px 0 4px">CONTRATO DE PRÉSTAMO DE ' + (uni ? 'UNIFORME' : 'INSTRUMENTO') + '</h1>' +
+    '<p style="text-align:center;font-weight:bold;font-size:11px;margin:0 0 6px">Agrupación Musical Cautivo de Toledo</p>' +
+    '<p style="text-align:center;color:#6b7280;font-size:10px;margin:0 0 4px">Contrato nº ' + e(c.id) + '</p>';
+  h += H('REUNIDOS');
+  h += P('<b>De una parte</b>, la <b>Agrupación Musical Cautivo de Toledo</b>' + (cfg.domicilio ? ', con domicilio en ' + e(cfg.domicilio) : '') + (cfg.cif ? ', con CIF ' + e(cfg.cif) : '') +
+    ', representada por ' + (cfg.presidente ? 'D./Dña. ' + e(cfg.presidente) + ', en calidad de <b>Presidente</b>' : 'su <b>Presidente</b>') + ', en adelante, «la Agrupación».');
+  h += P('<b>Y de otra parte</b>, D./Dña. ' + v(nomMus) + ', con DNI/NIE nº ' + (f ? (f.dni ? v(f.dni) : '<i>(no tiene)</i>') : hueco) + ', domiciliado/a en ' + v(f && f.domicilio) + ', con teléfono ' + v(f && f.telefono) + ', en adelante, «el Músico».');
+  if (menor) h += P('<b>Como el Músico es menor de edad</b>, actúa en su nombre D./Dña. ' + v(f && f.tutorNombre) + ', con DNI/NIE nº ' + v(f && f.tutorDni) + ', en calidad de ' + (f && f.relacion ? '<b>' + e({ padre: 'padre', madre: 'madre', tutor: 'tutor/a legal' }[f.relacion]) + '</b>' : 'padre, madre o tutor/a legal') + ', que firma también este contrato y asume las obligaciones que en él se establecen.');
+  h += P('Ambas partes se reconocen capacidad legal suficiente para firmar este contrato y, por ello,');
+  h += H('EXPONEN');
+  h += '<ol style="margin:0 0 9px;padding-left:20px">' + (uni
+    ? ['Que la Agrupación es propietaria de uniformes destinados a que los usen sus miembros en las actuaciones y actividades oficiales.', 'Que el Músico, como miembro de la Agrupación, solicita el préstamo de un uniforme.']
+    : ['Que la Agrupación es propietaria de instrumentos musicales destinados a que los usen sus miembros en los ensayos, actuaciones y actividades oficiales, conforme al artículo 16 de sus Estatutos.', 'Que el Músico, como miembro de la Agrupación, solicita el préstamo de un instrumento.']
+  ).concat(['Que ambas partes acuerdan regular el préstamo con las siguientes']).map(function (x) { return '<li style="margin:0 0 4px">' + x + '</li>'; }).join('') + '</ol>';
+  h += H('CLÁUSULAS');
+  h += C('PRIMERA. Objeto del contrato');
+  const tdS = 'border:1px solid #d1d5db;padding:5px 7px;text-align:left;font-size:11px';
+  if (uni) {
+    if (it.length === 1) {
+      h += P('La Agrupación entrega en préstamo al Músico, que lo recibe, el siguiente uniforme:');
+      h += UL(['Prenda: ' + v(it[0].prenda), 'Talla: ' + v(it[0].talla), 'Nº de identificación o inventario: ' + v(it[0].inventario), 'Estado en la entrega: <b>' + estTxt(it[0]) + '</b>']);
+    } else {
+      h += P('La Agrupación entrega en préstamo al Músico, que lo recibe, el siguiente uniforme, formado por estas prendas:');
+      h += '<table style="border-collapse:collapse;width:100%;margin:0 0 9px"><tr style="background:#f3f4f6"><th style="' + tdS + '">Prenda</th><th style="' + tdS + '">Talla</th><th style="' + tdS + '">Nº de identificación o inventario</th><th style="' + tdS + '">Estado en la entrega</th></tr>' +
+        it.map(function (i) { return '<tr><td style="' + tdS + '">' + e(i.prenda) + '</td><td style="' + tdS + '">' + e(i.talla || '—') + '</td><td style="' + tdS + '"><b>' + e(i.inventario) + '</b></td><td style="' + tdS + '">' + estTxt(i) + '</td></tr>'; }).join('') + '</table>';
+    }
+    h += P('El uniforme es en todo momento propiedad de la Agrupación.');
+  } else {
+    const i = it[0] || {};
+    h += P('La Agrupación entrega en préstamo al Músico, que lo recibe, el siguiente instrumento:');
+    h += UL(['Instrumento: ' + v(i.instrumento), 'Marca y modelo: ' + v(i.marca), 'Nº de serie: ' + v(i.serie), 'Nº de inventario: ' + v(i.inventario),
+      'Accesorios que se entregan (estuche, boquilla, lira, correa, etc.): ' + (c.accesorios ? v(c.accesorios) : '<b>ninguno</b>'), 'Estado en la entrega: <b>' + estTxt(i) + '</b>']);
+    h += P('El instrumento y sus accesorios son en todo momento propiedad de la Agrupación.');
+  }
+  const plazo = '<b>' + e(c.plazo || cfg.plazo) + '</b>';
+  if (uni) {
+    h += C('SEGUNDA. Uso y cuidado del uniforme') + P('El Músico se compromete a:') + UL([
+      'Usar el uniforme únicamente en las actuaciones y actividades oficiales de la Agrupación.',
+      'Mantenerlo limpio y en buen estado, evitando manchas, roturas o daños, y seguir las indicaciones de lavado y conservación de la prenda.',
+      'No hacer arreglos, modificaciones ni añadir distintivos sin autorización de la Junta Directiva.',
+      'No prestarlo ni dejarlo a otras personas.',
+      'Avisar a la Agrupación lo antes posible de cualquier daño, pérdida o robo. En caso de robo, entregará copia de la denuncia.']);
+    h += C('TERCERA. Devolución del uniforme') + P('El Músico devolverá el uniforme limpio en un plazo máximo de ' + plazo + ' días desde que ocurra cualquiera de estas circunstancias:') +
+      UL(['a) Deja de pertenecer a la Agrupación.', 'b) Necesita cambiar de talla. En este caso se le entregará otro uniforme con un nuevo contrato.', 'c) La Junta Directiva se lo pide por un motivo justificado.']) +
+      P('Al recibirlo, la Agrupación revisará su estado en presencia del Músico y lo anotará en el acta de devolución del anexo:') +
+      UL(['a) Si está en buen estado, el préstamo termina sin ningún coste para el Músico.', 'b) Si presenta desgaste, roturas, daños o le falta alguna pieza, se aplicará la cláusula cuarta.']);
+    h += C('CUARTA. Responsabilidad por desgaste, daños o pérdida') +
+      P('El Músico es responsable del uniforme mientras lo tenga. En caso de desgaste, rotura, deterioro o pérdida, se hará cargo del coste de su reparación o, si no tiene arreglo, de su reposición.') +
+      P('Si el Músico no devuelve el uniforme en el plazo de la cláusula tercera, se hará cargo del coste de su reposición.');
+    h += C('QUINTA. Duración') + P('Este contrato está en vigor desde su firma mientras el Músico forme parte de la Agrupación y tenga asignado el uniforme. Termina con la devolución del uniforme y, en su caso, el pago de los daños.');
+    h += C('SEXTA. Protección de datos');
+  } else {
+    h += C('SEGUNDA. Uso y cuidado del instrumento') + P('El Músico se compromete a:') + UL([
+      'Usar el instrumento únicamente en los ensayos, actuaciones y actividades oficiales de la Agrupación, y para su estudio personal.',
+      'Mantenerlo limpio y en buen estado, haciendo el cuidado ordinario que necesite (limpieza, engrase de pistones, varas o llaves, etc.).',
+      'Guardarlo y transportarlo siempre en su estuche, y no dejarlo expuesto a golpes, humedad o calor excesivo, ni dentro de un vehículo durante largos periodos.',
+      'No hacer reparaciones, ajustes ni modificaciones sin autorización de la Junta Directiva. Las reparaciones las hará el taller que indique la Agrupación.',
+      'No prestarlo ni dejarlo a otras personas.',
+      'Presentarlo para su revisión cuando la Junta Directiva lo pida.',
+      'Avisar a la Agrupación lo antes posible de cualquier avería, daño, pérdida o robo. En caso de robo, entregará copia de la denuncia.']);
+    h += C('TERCERA. Gastos de mantenimiento') + P('Los productos de limpieza y cuidado ordinario corren a cargo del Músico. Las reparaciones debidas al desgaste normal por el uso corren a cargo de la Agrupación, siempre que el Músico haya avisado de la avería y no la haya causado un mal uso.');
+    h += C('CUARTA. Devolución del instrumento') + P('El Músico devolverá el instrumento limpio y con todos sus accesorios en un plazo máximo de ' + plazo + ' días desde que ocurra cualquiera de estas circunstancias:') +
+      UL(['a) Deja de pertenecer a la Agrupación.', 'b) Cambia de instrumento o de voz. En este caso se le entregará el nuevo instrumento con un nuevo contrato.', 'c) La Junta Directiva se lo pide por un motivo justificado.']) +
+      P('Al recibirlo, la Agrupación revisará su estado en presencia del Músico y lo anotará en el acta de devolución del anexo:') +
+      UL(['a) Si está en buen estado, salvo el desgaste normal por el uso, el préstamo termina sin ningún coste para el Músico.', 'b) Si tiene daños o le falta algún accesorio, se aplicará la cláusula quinta.']);
+    h += C('QUINTA. Responsabilidad por daños o pérdida') +
+      P('El Músico es responsable de cualquier daño o pérdida del instrumento y sus accesorios mientras los tenga, salvo el desgaste normal por el uso. En caso de deterioro por mal uso o de pérdida, se hará cargo del coste de su reparación o, si no tiene arreglo, de su reposición.') +
+      P('Si el Músico no devuelve el instrumento en el plazo de la cláusula cuarta, se hará cargo del coste de su reposición.');
+    h += C('SEXTA. Duración') + P('Este contrato está en vigor desde su firma mientras el Músico forme parte de la Agrupación y tenga asignado el instrumento. Termina con la devolución del instrumento y, en su caso, el pago de los daños.');
+    h += C('SÉPTIMA. Protección de datos');
+  }
+  h += P('La Agrupación tratará los datos personales de este contrato solo para gestionar el préstamo del ' + tipoTxt_(c.tipo) + '. Los conservará mientras dure el préstamo y, después, el tiempo necesario para atender posibles reclamaciones. El Músico, o su representante, puede ejercer sus derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a amcautivo.toledo@gmail.com. Más información en el aviso de privacidad de la Agrupación.');
+  // Firmas
+  h += '<div style="page-break-inside:avoid">' + H('FIRMAS');
+  const fd = fecha ? Number(fecha.slice(8, 10)) + ' de ' + MESES[Number(fecha.slice(5, 7)) - 1] + ' de ' + fecha.slice(0, 4) : '…… de …………………………… de 20……';
+  h += P('Y en prueba de conformidad, firman este contrato por duplicado en Toledo, a ' + fd + '.');
+  const th = 'border:1px solid #d1d5db;padding:6px 8px;background:#f3f4f6;font-size:10.5px;color:#4b5563;text-align:left;width:50%';
+  const td = 'border:1px solid #d1d5db;padding:6px 8px;font-size:10.5px;vertical-align:middle';
+  h += '<table style="border-collapse:collapse;width:100%;margin:8px 0 10px"><tr><th style="' + th + '">Por la Agrupación</th><th style="' + th + '">El Músico' + (menor ? ' (firma su ' + (f && f.relacion ? e({ padre: 'padre', madre: 'madre', tutor: 'tutor/a legal' }[f.relacion]) : 'padre, madre o tutor/a') + ', por ser menor)' : '') + '</th></tr>' +
+    '<tr><td style="' + td + ';height:90px;text-align:center;font-family:Georgia,\'Times New Roman\',serif;font-style:italic;font-size:15px">' + (f ? e(FIRMA_BANDA) : '') + '</td><td style="' + td + ';height:90px;text-align:center">' + (f && f.img ? '<img src="' + f.img + '" style="height:80px;width:auto">' : '') + '</td></tr>' +
+    '<tr><td style="' + td + '">Fdo.: ' + e(FIRMA_BANDA) + '</td><td style="' + td + '">Fdo.: ' + (f ? e(menor ? f.tutorNombre : nomMus) + (menor ? '' : '') : '……………………………') + '</td></tr></table>';
+  if (f) {
+    h += '<div style="border:1px solid #d1d5db;background:#f9fafb;padding:8px 10px;font-size:9.5px;color:#4b5563;margin:0 0 10px">' +
+      '<b style="color:#1f2125">Registro de la firma electrónica</b><br>' +
+      'Firmado en la aplicación de gestión de la Agrupación por <b>' + e(f.firmante) + '</b>, que entró con la cuenta <b>' + e(f.cuenta) + '</b> (acceso verificado por Google o por un código enviado a ese correo), el ' + e(f.cuandoTxt) + ' (hora de Madrid). ' +
+      'Antes de firmar leyó el contrato completo, marcó «He leído el contrato y acepto sus condiciones» y dibujó su firma. ' +
+      'Contrato nº ' + e(c.id) + ', generado el ' + e(c.generado) + '. La Agrupación conserva este PDF y su huella digital (SHA-256) en su registro de contratos; una copia se envió por correo a ' + e(f.copiaA) + '.</div>';
+  }
+  h += '</div>';
+  // Anexo (en blanco: se rellena en la devolución)
+  h += '<div style="page-break-before:always">' + H('ANEXO. ACTA DE DEVOLUCIÓN') + P('<i>A rellenar cuando el Músico devuelve el ' + tipoTxt_(c.tipo) + '.</i>');
+  h += UL(['Fecha de devolución: ……………………………',
+    'Motivo: ☐ Baja &nbsp; ☐ ' + (uni ? 'Cambio de talla' : 'Cambio de instrumento o voz') + ' &nbsp; ☐ Petición de la Junta']
+    .concat(uni ? [] : ['Accesorios devueltos: ……………………………………………………………………………'])
+    .concat(['Estado del ' + tipoTxt_(c.tipo) + ': ☐ Buen estado &nbsp; ☐ Con daños o piezas que faltan: ………………………………………………………………',
+      'Importe a pagar por ' + (uni ? 'desgaste, daños o pérdida' : 'daños o pérdida') + ': ……………………… € — Motivo: ………………………………………………………………']));
+  h += '<table style="border-collapse:collapse;width:100%;margin:14px 0"><tr><th style="' + th + '">Por la Agrupación</th><th style="' + th + '">El Músico (o su padre, madre o tutor/a)</th></tr><tr><td style="' + td + ';height:80px"></td><td style="' + td + ';height:80px"></td></tr><tr><td style="' + td + '">Fdo.: ……………………………</td><td style="' + td + '">Fdo.: ……………………………</td></tr></table></div>';
+  return h + '</div>';
+}
+
+function contratoDe_(id) { return contratos_().filter(function (x) { return x.id === id; })[0] || null; }
+/* Puede ver el contrato: la junta del ámbito, los cargos con ficha completa, y el propio músico o sus tutores. */
+function veContrato_(c, yo) {
+  if (!c) return false;
+  if (puedeContrato_(yo, c.tipo) || accesoCompleto_(yo)) return true;
+  return yo.email === c.miembro || (yo.tutelados || []).indexOf(c.miembro) >= 0;
+}
+function contratoTexto_(req, yo) {
+  const c = contratoDe_(req.id);
+  if (!c) throw new Error('El contrato ya no existe');
+  if (!veContrato_(c, yo) && !yo.ver) throw new Error('No tienes acceso a este contrato');
+  const comp = fichaDe_(c.miembro);
+  return { html: contratoHtml_(c, comp, null), menor: menorHoy_(comp), firmantes: firmantesDe_(comp), puedoFirmar: c.estado === 'pendiente' && firmantesDe_(comp).indexOf(yo.email) >= 0 };
+}
+/* Letra de control del DNI/NIE español. */
+function dniValido_(s) {
+  s = String(s || '').toUpperCase().replace(/[\s-]/g, '');
+  const m = /^([XYZ]?)(\d{7,8})([A-Z])$/.exec(s);
+  if (!m) return false;
+  const n = Number(({ X: '0', Y: '1', Z: '2' }[m[1]] || '') + m[2]);
+  return 'TRWAGMYFPDXBNJZSQVHLCKE'.charAt(n % 23) === m[3];
+}
+function escudoContrato_() {
+  const cache = CacheService.getScriptCache(), k = 'escudo_contrato';
+  const c = cache.get(k);
+  if (c) return c;
+  try {
+    const r = UrlFetchApp.fetch(URL_APP + 'iconos/escudo-contrato.png', { muteHttpExceptions: true });
+    if (r.getResponseCode() !== 200) return '';
+    const u = 'data:image/png;base64,' + Utilities.base64Encode(r.getContent());
+    if (u.length < 90000) cache.put(k, u, 21600);
+    return u;
+  } catch (e) { return ''; }
+}
+function firmarContrato_(req, yo) {
+  const c = contratoDe_(req.id);
+  if (!c) throw new Error('El contrato ya no existe');
+  if (c.estado === 'firmado') throw new Error('Este contrato ya está firmado');
+  if (c.estado !== 'pendiente') throw new Error('Este contrato se ha anulado. Pregunta a la junta.');
+  const comp = fichaDe_(c.miembro), menor = menorHoy_(comp);
+  if (firmantesDe_(comp).indexOf(yo.email) < 0) throw new Error(menor ? 'Este contrato lo tiene que firmar el padre, la madre o el tutor/a desde su cuenta' : 'Solo puede firmarlo la persona que recibe el préstamo');
+  const d = req.datos || {};
+  if (d.acepto !== true) throw new Error('Marca la casilla «He leído el contrato y acepto sus condiciones»');
+  const dni = String(d.dni || '').toUpperCase().replace(/[\s-]/g, ''), tdni = String(d.tutorDni || '').toUpperCase().replace(/[\s-]/g, '');
+  if (!menor || dni) { if (!dniValido_(dni)) throw new Error('El DNI/NIE del músico no es válido (8 números y letra, o X/Y/Z, 7 números y letra)'); }
+  const dom = txt_(d.domicilio).slice(0, 200), tel = txt_(d.telefono).slice(0, 30);
+  if (dom.length < 8) throw new Error('Escribe el domicilio completo (calle, número, población)');
+  if (!/^[+0-9 ]{9,}$/.test(tel)) throw new Error('Escribe un teléfono válido');
+  let tnom = '', rel = '';
+  if (menor) {
+    tnom = txt_(d.tutorNombre).slice(0, 120); rel = String(d.relacion || '');
+    if (tnom.split(/\s+/).length < 2) throw new Error('Escribe tu nombre y apellidos');
+    if (!dniValido_(tdni)) throw new Error('Tu DNI/NIE no es válido (8 números y letra, o X/Y/Z, 7 números y letra)');
+    if (['padre', 'madre', 'tutor'].indexOf(rel) < 0) throw new Error('Indica si eres el padre, la madre o el tutor/a legal');
+  }
+  const img = String(d.firma || '');
+  if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 400000 || img.length < 1500) throw new Error('Falta la firma. Firma en el recuadro.');
+  const ahora = new Date(), fecha = Utilities.formatDate(ahora, 'Europe/Madrid', 'yyyy-MM-dd');
+  const copiaA = [yo.email].concat(c.miembro !== yo.email && esCorreo_(c.miembro) ? [c.miembro] : []).concat([propietario_()]);
+  const f = { dni: dni, domicilio: dom, telefono: tel, tutorNombre: tnom, tutorDni: tdni, relacion: rel, img: img, fecha: fecha, escudo: escudoContrato_(),
+    firmante: menor ? tnom : nombreFicha_(comp), cuenta: yo.email, cuandoTxt: Utilities.formatDate(ahora, 'Europe/Madrid', "d/MM/yyyy 'a las' HH:mm:ss"), copiaA: copiaA.join(', ') };
+  const html = '<html><head><meta charset="utf-8"><style>@page{size:A4;margin:16mm 17mm}body{margin:0}</style></head><body>' + contratoHtml_(c, comp, f) + '</body></html>';
+  const nombre = 'Contrato préstamo ' + tipoTxt_(c.tipo) + ' - ' + (nombreFicha_(comp) || c.nombre) + ' - ' + fecha + ' (' + c.id + ').pdf';
+  const pdf = Utilities.newBlob(html, 'text/html', 'contrato.html').getAs('application/pdf').setName(nombre);
+  const file = carpetaJunta_().createFile(pdf);
+  const huella = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, pdf.getBytes()).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+  const fila = { id: c.id, estado: 'firmado', firmante: f.firmante + (menor ? ' (' + { padre: 'padre', madre: 'madre', tutor: 'tutor/a' }[rel] + ' de ' + nombreFicha_(comp) + ')' : ''), firmanteEmail: yo.email,
+    firmadoEl: Utilities.formatDate(ahora, 'Europe/Madrid', 'yyyy-MM-dd HH:mm:ss'), fileId: file.getId(), fileNombre: file.getName(), huella: huella };
+  upsert_('Contratos', ['id'], fila);
+  try {
+    MailApp.sendEmail({
+      to: copiaA.join(','), name: 'AM Cautivo', replyTo: propietario_(),
+      subject: 'Contrato de préstamo de ' + tipoTxt_(c.tipo) + ' firmado · ' + (nombreFicha_(comp) || c.nombre),
+      htmlBody: '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;color:#272A30;max-width:560px"><p>Hola:</p>' +
+        '<p>Se ha firmado el <b>contrato de préstamo de ' + tipoTxt_(c.tipo) + '</b> de <b>' + esc_(nombreFicha_(comp) || c.nombre) + '</b>. Te enviamos una copia en PDF: guárdala.</p>' +
+        '<p style="color:#6b7280;font-size:13px">Contrato nº ' + esc_(c.id) + ' · firmado por ' + esc_(fila.firmante) + ' (' + esc_(yo.email) + ') el ' + esc_(f.cuandoTxt) + '.<br>Huella SHA-256 del PDF: ' + huella + '</p>' +
+        '<p style="color:#6b7280;font-size:13px">#SuenaLaImperial</p></div>',
+      attachments: [pdf]
+    });
+  } catch (e) { anotarError_('firmarContrato', 'correo: ' + e); }
+  c.estado = fila.estado; c.firmante = fila.firmante; c.firmanteEmail = fila.firmanteEmail; c.firmadoEl = fila.firmadoEl; c.fileId = fila.fileId;
+  return contratoPub_(c);
+}
+function archivoContrato_(req, yo) {
+  const c = contratoDe_(req.id);
+  if (!veContrato_(c, yo)) throw new Error('No tienes acceso a este contrato');
+  if (!c.fileId) throw new Error('Este contrato todavía no está firmado');
+  const b = DriveApp.getFileById(c.fileId).getBlob();
+  return { nombre: c.fileNombre || b.getName(), tipo: 'application/pdf', datos: Utilities.base64Encode(b.getBytes()) };
+}
+
 /* Descarga de un documento de la junta (solo junta y gestores). */
 function archivo_(req, yo) {
   if (!yo.ver) throw new Error('No tienes acceso a este documento');
@@ -1957,7 +2306,7 @@ function comprobacion_(manual) {
   // 2. Pestañas y columnas
   Object.keys(HOJAS).forEach(function (n) {
     const s = ss.getSheetByName(n);
-    if (!s) { if (n !== 'Marchas' && n !== 'Registros') problema_(p, 'Falta la pestaña «' + n + '» en la hoja de cálculo.', 'Si se ha borrado por error, recupérala desde la última copia de seguridad (carpeta «' + CARPETA_COPIAS + '»). Si no, ejecuta «configurar» en Apps Script para crearla vacía.'); return; }
+    if (!s) { if (n !== 'Marchas' && n !== 'Registros' && n !== 'Contratos') problema_(p, 'Falta la pestaña «' + n + '» en la hoja de cálculo.', 'Si se ha borrado por error, recupérala desde la última copia de seguridad (carpeta «' + CARPETA_COPIAS + '»). Si no, ejecuta «configurar» en Apps Script para crearla vacía.'); return; }
     const cab = cabecera_(s), faltan = HOJAS[n].filter(function (k) { return cab.indexOf(k) < 0; });
     if (faltan.length) problema_(p, 'En la pestaña «' + n + '» faltan columnas: ' + faltan.join(', ') + '.', 'No cambies los títulos de la fila 1. Ejecuta «configurar» en Apps Script para volver a crearlas (los datos borrados se pueden recuperar de la última copia de seguridad).');
   });
@@ -2247,6 +2596,8 @@ function detalleAuditoria_(req, yo) {
   if (a === 'gestores') return (req.quitar ? 'quita gestor ' : 'añade gestor ') + req.email;
   if (a === 'privacidad') return (String(req.email || yo.email).toLowerCase() !== yo.email ? 'por ' + req.email + ' · ' : '') + (req.aceptar ? 'acepta aviso ' + PRIV_VER : '') + (req.imagen ? ' · imagen: ' + req.imagen : '');
   if (a === 'archivo' || a === 'borrarEvento') return 'id ' + (req.id || '');
+  if (a === 'generarContrato') return 'contrato de ' + (req.tipo || '') + ' para ' + (req.miembro || '');
+  if (/Contrato$/.test(a)) return 'contrato ' + (req.id || '');
   if (a === 'anularEvento') return (req.anular ? 'anular' : 'quitar anulación') + ' · id ' + (req.id || '');
   if (a === 'responderPor') return 'respuesta de ' + req.email + ' a ' + req.eventoId;
   if (a === 'cambiarCorreo') return 'cambia el correo ' + req.antes + ' por ' + req.nuevo + (req.invitar ? ' y le invita' : '');

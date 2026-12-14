@@ -183,6 +183,16 @@ input[type=radio],input[type=checkbox]{accent-color:var(--ice);width:18px;height
 .dlg{background:var(--pan);border:1px solid var(--line);border-radius:14px;width:min(680px,100%);padding:24px;box-shadow:0 20px 60px rgb(0 0 0/.6)}
 .dlg .x{float:right;border:0;background:none;color:var(--mut);font-size:28px;line-height:1;cursor:pointer;width:44px;height:44px;margin:-10px -10px 0 0}
 .dlg .x:hover{color:var(--ice)}
+.dlg.ancho{width:min(860px,100%)}
+.papel{background:#fff;color:#1f2125;border-radius:8px;padding:22px 24px;max-height:52vh;overflow-y:auto;font-size:14px}
+.papel h1,.papel h2,.papel h3{color:#1f2125}
+@media(max-width:600px){.papel{padding:14px;max-height:48vh}}
+.firma-box{position:relative;background:#fff;border:1px dashed var(--mut);border-radius:8px;height:180px;touch-action:none}
+.firma-box canvas{display:block;touch-action:none;cursor:crosshair}
+.firma-ph{position:absolute;left:14px;bottom:10px;color:#9CA3AF;font-size:13px;pointer-events:none}
+.firma-box.con .firma-ph{display:none}
+.pill.ct-ok{border-color:#8FC9A8;color:#8FC9A8}.pill.ct-pend{border-color:#D9BF7A;color:#D9BF7A}
+.callout.ct-aviso{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-left-color:#D9BF7A}
 .dlg .pan{background:var(--bg)}
 .tag{display:inline-block;border-radius:5px;padding:2px 10px;font-size:13px;font-weight:600;margin-bottom:10px}
 dl.kv{display:grid;grid-template-columns:fit-content(36%) minmax(0,1fr);gap:7px 18px;margin:16px 0}.kv dt,.kv dd{overflow-wrap:anywhere;min-width:0}@media(max-width:600px){dl.kv{grid-template-columns:minmax(0,1fr);gap:2px}dl.kv dd{margin-bottom:10px!important}}
@@ -402,13 +412,13 @@ const hayLista=e=>!anul(e)&&Object.keys(S.ctl[e.id]||{}).length>0||(e.tipo==='en
 const vozOrd=v=>{if(v===TODAS)return -2;if(v===GPERC)return VOCES_DEF.indexOf(PERC[0])-.5;const i=voces().indexOf(v);return i<0?999:i};
 const kb=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';
 function toast(t){const el=$('#toast');el.textContent=t;el.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('on'),Math.min(12000,3200+String(t).length*45))}
-const errMsg=e=>e?.code==='solo_gestores'?'Solo la junta puede hacer esto.':e?.code==='sin_acceso'?'Tu correo no está dado de alta.':e?.code==='token'?'Tu sesión ha caducado. Vuelve a entrar.':e?.msg?String(e.msg).replace(/^Error:\s*/,''):'No se pudo guardar. Comprueba la conexión.';
+const errMsg=e=>e?.code==='accion_desconocida'?'Falta actualizar el servidor: pega el Code.gs nuevo en Apps Script (Nueva versión).':e?.code==='solo_gestores'?'Solo la junta puede hacer esto.':e?.code==='sin_acceso'?'Tu correo no está dado de alta.':e?.code==='token'?'Tu sesión ha caducado. Vuelve a entrar.':e?.msg?String(e.msg).replace(/^Error:\s*/,''):'No se pudo guardar. Comprueba la conexión.';
 // Indicador «Actualizando datos… espere»: sale cuando una petición al servidor la provoca un botón (o sigue a otra ya en marcha).
 const ESP={n:0,clic:0,t:null,o:null,msg:''};
 const ESP_NO=new Set(['marcar','partituraArchivo']);
 document.addEventListener('click',e=>{if(e.target.closest('button,.btn,a,[data-a],input[type=submit]'))ESP.clic=Date.now()},true);
 document.addEventListener('submit',()=>{ESP.clic=Date.now()},true);
-const espMsg=a=>/^subir/.test(a)?'Subiendo archivos…':/^(borrar|quitar|baja)/.test(a)?'Borrando…':/^(guardar|responder|altas|aceptar|cambiar|cerrar|abrir|reabrir|marcarNumeros|gestores|privacidad)/.test(a)?'Guardando cambios…':/^(enviar|invitar|invitacion)/.test(a)?'Enviando…':'Actualizando datos…';
+const espMsg=a=>/^firmar/.test(a)?'Firmando el contrato…':/^generar/.test(a)?'Generando el contrato…':/^subir/.test(a)?'Subiendo archivos…':/^(borrar|quitar|baja)/.test(a)?'Borrando…':/^(guardar|responder|altas|aceptar|cambiar|cerrar|abrir|reabrir|marcarNumeros|gestores|privacidad)/.test(a)?'Guardando cambios…':/^(enviar|invitar|invitacion)/.test(a)?'Enviando…':'Actualizando datos…';
 function esperaOn(msg){ESP.n++;clearTimeout(ESP.o);if(msg)ESP.msg=msg;$('#esperaT').textContent=ESP.msg||'Actualizando datos…';if(!ESP.t&&!$('#espera').classList.contains('on'))ESP.t=setTimeout(()=>{ESP.t=null;if(ESP.n>0)$('#espera').classList.add('on')},250)}
 function esperaOff(){ESP.n=Math.max(0,ESP.n-1);if(ESP.n)return;clearTimeout(ESP.t);ESP.t=null;clearTimeout(ESP.o);ESP.o=setTimeout(()=>{if(!ESP.n){$('#espera').classList.remove('on');ESP.msg=''}},200)}
 async function ocupado(msg,fn){esperaOn(msg);try{return await fn()}finally{esperaOff()}}
@@ -465,13 +475,13 @@ function aplicar(d){
  S.ctl={};for(const a of d.asistencia||[])if(a.v)(S.ctl[a.eventoId]=S.ctl[a.eventoId]||{})[a.email]=a.v;
  S.form={};for(const f of d.formaciones||[])if(f&&f.id)S.form[f.id]={...f,config:f.config||{},asig:f.asig||{},nombres:f.nombres||{}};
  S.part={};for(const p of d.partituras||[])S.part[p.id]={...p,bytes:+p.bytes||0};
- S.copias=d.copias||null;S.listados=d.listados||null;S.dirMus=!!d.yo.dirMusical;S.reg={};for(const r of d.registros||[])S.reg[r.id]=r;S.sol=d.solicitudes||null;S.marchas={};for(const m of d.marchas||[])S.marchas[m.id]=m;S.rep=d.repertorio||(d.marchas||[]).map(m=>({titulo:m.titulo,repertorios:m.repertorios}));
+ S.copias=d.copias||null;S.listados=d.listados||null;S.dirMus=!!d.yo.dirMusical;S.reg={};for(const r of d.registros||[])S.reg[r.id]=r;S.ctr={};for(const c of d.contratos||[])S.ctr[c.id]=c;S.sol=d.solicitudes||null;S.marchas={};for(const m of d.marchas||[])S.marchas[m.id]=m;S.rep=d.repertorio||(d.marchas||[]).map(m=>({titulo:m.titulo,repertorios:m.repertorios}));
  applyCfg();
  $('#upd').hidden=false;if(!S.loaded){S.loaded=true;go()}else render();
 }
 
 /* ---------- modal & confirm ---------- */
-function modal(html){$('#dlg').innerHTML='<button class="x" data-act="close" aria-label="Cerrar">×</button>'+html;$('#ov').classList.add('on');const f=$('#dlg input,#dlg select,#dlg textarea,#dlg .btn');f&&f.focus()}
+function modal(html){$('#dlg').classList.remove('ancho');$('#dlg').innerHTML='<button class="x" data-act="close" aria-label="Cerrar">×</button>'+html;$('#ov').classList.add('on');const f=$('#dlg input,#dlg select,#dlg textarea,#dlg .btn');f&&f.focus()}
 function close(){$('#ov').classList.remove('on');$('#dlg').innerHTML=''}
 let askRes=null;
 function ask(msg,ok='Eliminar',sub='Esta acción no se puede deshacer.'){return new Promise(r=>{askRes=r;modal(`<h3>${esc(msg)}</h3>${sub?`<p class="mut">${esc(sub)}</p>`:''}<div class="acts"><button class="btn ko" data-act="ask-ok">${esc(ok)}</button><button class="btn" data-act="ask-no">Cancelar</button></div>`)})}
@@ -536,6 +546,7 @@ V.inicio=()=>{
  const m=S.mi[S.uid]||{};
  let h=`<div class="head"><div><h2>${S.prop?'Cuenta de la agrupación':'Hola'+(m.nombre?', '+esc(m.nombre):'')}</h2><p class="mut" style="margin:4px 0 0">${esc(fLarga(dkey(new Date())))}</p></div><div class="sp"></div>${S.gestor?'<button class="btn pri" data-act="nuevo-ev">Nuevo ensayo o actuación</button>':''}</div>`;
  h+=bannerInstalar(true);
+ h+=avisoContratos();
  if(S.esComp&&(!m.nombre||!m.voz))h+=`<div class="callout"><b>Completa tu ficha.</b> Indica tu nombre y tu voz para recibir las convocatorias y ver tus partituras. <a href="#mi-ficha">Ir a mi ficha</a></div>`;
  if(S.ver){
   const ms=mis();
@@ -1100,23 +1111,25 @@ function vPrendas(){
   h+=`<details class="pan" style="margin-top:18px"><summary style="cursor:pointer"><b>Recuento anterior por cantidades</b> <span class="mut">(${n(vc)} chaquetas · ${n(vm)} galas/mantolines)</span></summary><p class="mut" style="font-size:14px">Antes se apuntaba solo cuántas había de cada talla. Sirve de referencia mientras se registra cada prenda con su nº de inventario: ahora hay registradas ${act.filter(r=>r.d.prenda==='Chaqueta').length} chaquetas y ${act.filter(r=>r.d.prenda==='Gala / mantolín').length} galas/mantolines. Cuando estén todas, se puede borrar este recuento.</p>${vc.length?genLista('uniformidad','stock-chaqueta',{titulo:'Chaquetas (por talla)'}):''}${vm.length?genLista('uniformidad','stock-mantolin',{titulo:'Galas / mantolines',mt:1}):''}</details>`}
  return h;
 }
-/* Estado del contrato de cesión de un músico. Hoy: documento subido a mano en «Documentos de asignación».
-   Próximo paso: registros «contrato-unif» (generado / enviado a firmar / firmado) con el PDF firmado. */
+/* Celda «Contrato» de un músico: contratos de la app; si no, el documento subido a mano. */
 function contratoUnif(uid){
- const c=regs('uniformidad','contrato-unif').filter(r=>r.d.miembro===uid).sort((a,b)=>String(b.creado).localeCompare(String(a.creado)))[0];
- if(c)return {estado:c.d.estado||'Generado',id:c.fileId?c.id:''};
- const d=regs('uniformidad','docs-chaqueta').filter(r=>r.d.miembro===uid&&r.fileId).sort((a,b)=>String(b.d.fecha||'').localeCompare(String(a.d.fecha||'')))[0];
- return d?{estado:'Firmado',id:d.id,fecha:d.d.fecha}:{estado:'Sin contrato'};
+ const ps=prendas().filter(r=>!prBaja(r)&&r.d.asignado===uid),cs=ctrs().filter(c=>c.tipo==='uniforme'&&c.miembro===uid&&ctrVivo(c));
+ const sin=ps.filter(r=>!ctrDeItem(r.id,uid)),firm=ps.filter(r=>ctrDeItem(r.id,uid)?.estado==='firmado');
+ const man=regs('uniformidad','docs-chaqueta').filter(r=>r.d.miembro===uid&&r.fileId).sort((a,b)=>String(b.d.fecha||'').localeCompare(String(a.d.fecha||'')))[0];
+ let h=cs.map(c=>`<div style="margin:0 0 6px">${ctrPill(c)} <span class="mut" style="font-size:12px">${esc((c.items||[]).map(i=>i.prenda.split(' ')[0]+' '+i.inventario).join(', '))}</span><div class="frow" style="gap:6px;margin:4px 0 0">${ctrBotones(c)}</div></div>`).join('');
+ if(!cs.length&&man)h+=`<div style="margin:0 0 6px"><span class="pill ces">Documento subido</span> <button class="btn sm" data-act="rdoc" data-id="${esc(man.id)}">Ver</button></div>`;
+ if(sin.length)h+=(cs.length?`<span class="mut" style="font-size:12px">${sin.length} prenda${sin.length>1?'s':''} sin contrato</span><br>`:man?'':'<span class="pill pro">Sin contrato</span><br>')+(puede('uniformidad')?`<button class="btn sm pri" data-act="ct-gen" data-t="uniforme" data-u="${esc(uid)}" style="margin-top:6px">Generar contrato</button>`:'');
+ return {html:h,ok:!!ps.length&&firm.length===ps.length||(!cs.length&&!!man)};
 }
 function vCesUnif(){
  const act=prendas().filter(r=>!prBaja(r)&&r.d.asignado),por={};
  act.forEach(r=>(por[r.d.asignado]=por[r.d.asignado]||[]).push(r));
  const ids=Object.keys(por).sort((a,b)=>(S.mi[a]?nombre(a):por[a][0].d.asignadoTxt||a).localeCompare(S.mi[b]?nombre(b):por[b][0].d.asignadoTxt||b,'es'));
- const cs=ids.map(contratoUnif),sin=cs.filter(c=>c.estado==='Sin contrato').length;
+ const cs=ids.map(contratoUnif),sin=cs.filter(c=>!c.ok).length;
  let h=`<div class="tiles"><div class="tile"><b>${ids.length}</b><span>Músicos con prendas en cesión</span></div><div class="tile"><b>${act.length}</b><span>Prendas en cesión</span></div><div class="tile"><b class="pc ${sin?'bad':'ok'}">${sin}</b><span>Sin contrato firmado</span></div></div>`;
- h+=`<div class="pan"><h3>Prendas cedidas a cada músico</h3><p class="mut" style="font-size:14px;margin:6px 0 10px">Sale de «Prendas de la banda» (campo «En cesión a»). El contrato de cesión de cada músico incluirá estas prendas con su nº de inventario. Por ahora, el contrato firmado se sube en «Documentos de asignación».</p>`;
+ h+=`<div class="pan"><h3>Prendas cedidas a cada músico</h3><p class="mut" style="font-size:14px;margin:6px 0 10px">Sale de «Prendas de la banda» (campo «En cesión a»). Con «Generar contrato» se prepara el contrato de préstamo con estas prendas y su nº de inventario, y se envía al músico (o a su tutor/a) para que lo firme en la app.</p>`;
  h+=ids.length?`<div class="scroll"><table class="stack"><thead><tr><th>Músico</th><th>Prendas en cesión</th><th>Entregadas</th><th>Contrato</th></tr></thead><tbody>${ids.map((u,i)=>{const m=S.mi[u],l=por[u].sort((a,b)=>PRENDAS.indexOf(a.d.prenda)-PRENDAS.indexOf(b.d.prenda)||invCmp(a,b)),fs=l.map(r=>r.d.fechaEntrega).filter(Boolean).sort(),c=cs[i];
-  return `<tr><td><b>${esc(m?nombre(u):(l[0].d.asignadoTxt||u))}</b>${m?.voz?`<br><span class="mut" style="font-size:13px">${esc(m.voz)}</span>`:m?'':'<br><span class="pc bad" style="font-size:13px">Ya no está en Componentes</span>'}</td><td>${l.map(r=>`${esc(prNom(r))}${r.d.talla?` <span class="mut">· talla ${esc(r.d.talla)}</span>`:''}`).join('<br>')}</td><td>${fs.length?esc(fCorta(fs[0]))+(fs[fs.length-1]!==fs[0]?' – '+esc(fCorta(fs[fs.length-1])):''):'<span class="mut">—</span>'}</td><td>${c.estado==='Sin contrato'?'<span class="pill pro">Sin contrato</span>':`<span class="pill ces">${esc(c.estado)}</span>`}${c.id?` <button class="btn sm" data-act="rdoc" data-id="${esc(c.id)}">Ver</button>`:''}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">Todavía no hay prendas cedidas. Asígnalas en «Prendas de la banda» con el campo «En cesión a».</p>';
+  return `<tr><td><b>${esc(m?nombre(u):(l[0].d.asignadoTxt||u))}</b>${m?.voz?`<br><span class="mut" style="font-size:13px">${esc(m.voz)}</span>`:m?'':'<br><span class="pc bad" style="font-size:13px">Ya no está en Componentes</span>'}</td><td>${l.map(r=>`${esc(prNom(r))}${r.d.talla?` <span class="mut">· talla ${esc(r.d.talla)}</span>`:''}`).join('<br>')}</td><td>${fs.length?esc(fCorta(fs[0]))+(fs[fs.length-1]!==fs[0]?' – '+esc(fCorta(fs[fs.length-1])):''):'<span class="mut">—</span>'}</td><td>${c.html}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="mut">Todavía no hay prendas cedidas. Asígnalas en «Prendas de la banda» con el campo «En cesión a».</p>';
  h+='</div>';
  // Comparación con lo que dice la ficha de cada músico
  const tiene=(u,p)=>(por[u]||[]).some(r=>r.d.prenda===p),av=[];
@@ -1136,7 +1149,7 @@ function vCesUnif(){
  const tile=(k,n,l)=>`<button class="tile tbtn${ver===k?' on':''}" data-act="uni-ver" data-k="${k}" aria-pressed="${ver===k}"><b>${n}</b><span>${l}</span></button>`;
  h+=`<div class="pan" style="margin-top:18px"><h3>Uniformidad propia de los músicos</h3><p class="mut" style="font-size:14px;margin:6px 0 12px">Según su ficha. No llevan contrato.</p><div class="tiles" style="margin:0">${tile('pro',pc.length,'Chaquetas propias')}${tile('gpro',pg.length,'Galas / mantolines propios')}</div>`;
  if(ver==='pro'||ver==='gpro'){const l=(ver==='pro'?pc:pg).sort((a,b)=>nombre(a.id).localeCompare(nombre(b.id),'es'));h+=`<table class="stack" style="margin-top:10px"><thead><tr><th>Músico</th><th>Voz</th>${ver==='pro'?'<th>Talla</th>':''}<th>Teléfono</th></tr></thead><tbody>${l.map(m=>`<tr><td><b>${esc(nombre(m.id))}</b></td><td>${esc(m.voz||'—')}</td>${ver==='pro'?`<td>${esc(m.talla||'—')}</td>`:''}<td>${esc(m.telefono||'—')}</td></tr>`).join('')}</tbody></table>`}
- return h+'</div>';
+ return h+'</div>'+ctrPanel('uniforme');
 }
 const totalPrev=(rs)=>rs.reduce((s,r)=>s+(+r.d.cantidad||0)*(+r.d.precio||0),0);
 function vPrevUnif(){const rs=regs('uniformidad','prevision-unif');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Prendas previstas</span></div><div class="tile"><b>${eur(totalPrev(rs))}</b><span>Coste estimado</span></div></div>`+genLista('uniformidad','prevision-unif',{titulo:'Previsión de encargo',extraCol:['Subtotal',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
@@ -1148,9 +1161,124 @@ function vInstrumentos(){
  if(voces.length)h+=`<div class="pan"><h3>Por instrumento</h3><table class="stack"><thead><tr><th>Instrumento</th><th class="n">De la banda</th><th class="n">Cedidos / entregados</th><th class="n">Quedan</th><th></th></tr></thead><tbody>${voces.map(v=>{const l=inv.filter(r=>fam(r.d.voz)===v);return `<tr><td><b>${esc(v)}</b></td><td class="n">${l.length}</td><td class="n">${l.filter(r=>r.d.asignado).length}</td><td class="n">${l.filter(r=>!r.d.asignado&&r.d.estado!=='De baja').length}</td><td><button class="btn sm" data-act="ins-voz" data-k="${esc(v)}" aria-pressed="${vz===v}">Ver</button></td></tr>`}).join('')}</tbody></table></div>`;
  const asig=new Set(inv.map(r=>r.d.asignado).filter(Boolean)),sinReg=mis().filter(m=>(m.instrumento==='cesion'||m.cornetaPistones==='cesion')&&!asig.has(m.id));
  if(sinReg.length)h+=`<div class="callout" style="margin-top:18px">En su ficha dicen tener un instrumento de la banda, pero no figuran como «Entregado a» en ningún instrumento de la tabla: ${sinReg.map(m=>`<b>${esc(nombre(m.id))}</b> (${esc(m.voz||'')})`).join(', ')}.</div>`;
- return h+genLista('instrumentacion','instrumento',{titulo:vz?`Instrumentos de ${vz}`:'Todos los instrumentos de la banda',mt:1,filtro:vz?r=>fam(r.d.voz)===vz:null,preset:vz?{voz:vz}:null,intro:vz?`<button class="btn sm" data-act="ins-voz" data-k="">Ver todos</button>`:'Registra cada instrumento de la banda y, si está entregado, a quién.'});
+ return h+genLista('instrumentacion','instrumento',{titulo:vz?`Instrumentos de ${vz}`:'Todos los instrumentos de la banda',mt:1,filtro:vz?r=>fam(r.d.voz)===vz:null,preset:vz?{voz:vz}:null,extraCol:['Contrato',r=>{if(!r.d.asignado)return '<span class="mut">—</span>';const c=ctrDeItem(r.id,r.d.asignado);return c?ctrPill(c)+(c.estado==='firmado'&&c.pdf?` <button class="btn sm" data-act="ct-pdf" data-id="${esc(c.id)}">PDF</button>`:''):puede('instrumentacion')?`<button class="btn sm pri" data-act="ct-gen" data-t="instrumento" data-u="${esc(r.d.asignado)}" data-i="${esc(r.id)}">Generar contrato</button>`:'<span class="pill pro">Sin contrato</span>'}],intro:vz?`<button class="btn sm" data-act="ins-voz" data-k="">Ver todos</button>`:'Registra cada instrumento de la banda y, si está entregado, a quién.'})+ctrPanel('instrumento');
 }
 function vPrevInstr(){const rs=regs('instrumentacion','prevision-instr');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Instrumentos previstos</span></div><div class="tile"><b>${eur(totalPrev(rs))}</b><span>Coste estimado</span></div></div>`+genLista('instrumentacion','prevision-instr',{titulo:'Previsión de compra',extraCol:['Subtotal',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
+/* ---- Contratos de préstamo (uniforme e instrumento) ---- */
+const dniOk=s=>{const m=/^([XYZ]?)(\d{7,8})([A-Z])$/.exec(s||'');if(!m)return false;return 'TRWAGMYFPDXBNJZSQVHLCKE'[+((({X:'0',Y:'1',Z:'2'})[m[1]]||'')+m[2])%23]===m[3]};
+const CT_TIPO={uniforme:'uniforme',instrumento:'instrumento'};
+const ctrs=()=>Object.values(S.ctr||{});
+const ctrVivo=c=>c.estado==='pendiente'||c.estado==='firmado';
+const ctrDeItem=(id,uid)=>ctrs().filter(c=>ctrVivo(c)&&(!uid||c.miembro===uid)&&(c.items||[]).some(i=>i.id===id)).sort((a,b)=>(b.estado==='firmado')-(a.estado==='firmado'))[0];
+const ctrPill=c=>!c?'<span class="pill pro">Sin contrato</span>':c.estado==='firmado'?'<span class="pill ct-ok">✓ Firmado</span>':c.estado==='pendiente'?'<span class="pill ct-pend">Pendiente de firma</span>':'<span class="pill pro">Anulado</span>';
+const ctrItems=c=>(c.items||[]).map(i=>c.tipo==='uniforme'?`${i.prenda} nº ${i.inventario}${i.talla?' · talla '+i.talla:''}`:`${i.instrumento}${i.inventario?' nº '+i.inventario:''}${i.serie?' · serie '+i.serie:''}`);
+const puedeCtr=t=>puede(t==='uniforme'?'uniformidad':'instrumentacion');
+const fDT=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/.exec(s||'');return m?`${+m[3]}/${+m[2]}/${m[1]}${m[4]?' '+m[4]:''}`:esc(s||'')};
+/* Botones de un contrato según quién mira */
+function ctrBotones(c){
+ let h='';
+ if(c.estado==='firmado'&&c.pdf)h+=`<button class="btn sm" data-act="ct-pdf" data-id="${esc(c.id)}">Ver PDF firmado</button>`;
+ if(c.estado==='pendiente'){
+  h+=`<button class="btn sm" data-act="ct-leer" data-id="${esc(c.id)}">Ver texto</button>`;
+  if(puedeCtr(c.tipo))h+=`<button class="btn sm" data-act="ct-avisar" data-id="${esc(c.id)}">Volver a avisar</button>`;
+ }
+ if(puedeCtr(c.tipo)&&c.estado!=='anulado')h+=`<button class="btn sm lin" data-act="ct-anular" data-id="${esc(c.id)}">Anular</button>`;
+ return h;
+}
+/* Panel con todos los contratos de un tipo (Uniformidad / Instrumentación) */
+function ctrPanel(tipo){
+ const est=S.ctEst||'',l=ctrs().filter(c=>c.tipo===tipo),f=l.filter(c=>!est||c.estado===est).sort((a,b)=>String(b.firmadoEl||b.generado).localeCompare(String(a.firmadoEl||a.generado)));
+ const n=k=>l.filter(c=>c.estado===k).length;
+ let h=`<div class="pan" style="margin-top:18px"><div class="head" style="margin-bottom:8px"><h3>Contratos de préstamo de ${tipo} <span class="mut" style="font-weight:400">(${l.length})</span></h3></div>`;
+ h+=`<p class="mut" style="font-size:14px;margin:0 0 10px">${tipo==='uniforme'?'Se generan desde «Prendas cedidas a cada músico».':'Se generan desde la tabla de instrumentos (columna «Contrato»).'} La persona recibe un correo, lo lee y lo firma en la app (si es menor, su padre, madre o tutor/a). El PDF firmado se guarda en los documentos de la junta y se envía por correo.</p>`;
+ if(!l.length)return h+'<p class="mut">Todavía no hay contratos.</p></div>';
+ h+=chips([['','Todos ('+l.length+')'],['pendiente','Pendientes ('+n('pendiente')+')'],['firmado','Firmados ('+n('firmado')+')'],['anulado','Anulados ('+n('anulado')+')']],est,'ct-est');
+ h+=`<div class="scroll"><table class="stack"><thead><tr><th>Músico</th><th>${tipo==='uniforme'?'Prendas':'Instrumento'}</th><th>Estado</th><th>Fechas</th><th></th></tr></thead><tbody>${f.map(c=>`<tr><td><b>${esc(S.mi[c.miembro]?nombre(c.miembro):c.nombre)}</b></td><td>${ctrItems(c).map(esc).join('<br>')}</td><td>${ctrPill(c)}${c.estado==='pendiente'&&!c.avisado?'<br><span class="pc bad" style="font-size:12px">Sin aviso por correo: nadie puede firmarlo en la app (¿menor sin tutor con correo?)</span>':''}</td><td style="font-size:13px">Generado ${fDT(c.generado)}${c.firmadoEl?`<br>Firmado ${fDT(c.firmadoEl)}<br><span class="mut">por ${esc(c.firmante)}</span>`:''}${c.anulado?`<br><span class="mut">Anulado ${fDT(c.anulado)}</span>`:''}</td><td><div class="frow" style="gap:6px;margin:0;justify-content:flex-end">${ctrBotones(c)}</div></td></tr>`).join('')}</tbody></table></div>`;
+ return h+'</div>';
+}
+/* Diálogo para generar un contrato */
+function ctrGenerar(tipo,uid,itemId){
+ const cfg=S.cfg||{};
+ const libres=tipo==='uniforme'?prendas().filter(r=>!prBaja(r)&&r.d.asignado===uid&&!ctrDeItem(r.id,uid)).sort((a,b)=>PRENDAS.indexOf(a.d.prenda)-PRENDAS.indexOf(b.d.prenda)||invCmp(a,b)):[S.reg[itemId]].filter(Boolean);
+ if(!libres.length){toast('No queda nada sin contrato para esta persona');return}
+ const estIni=r=>r.d.estado==='Regular'||r.d.estado==='En arreglo'?'Con desperfectos':'Buen estado';
+ const fila=r=>{const k=esc(r.id);return `<div class="ct-it" data-id="${k}"><label style="display:flex;gap:8px;align-items:center;font-weight:600;margin:0 0 6px"><input type="checkbox" name="ct-sel" value="${k}" checked${tipo==='instrumento'?' disabled':''}> ${esc(tipo==='uniforme'?`${r.d.prenda} nº ${r.d.inventario}${r.d.talla?' · talla '+r.d.talla:''}`:`${fam(r.d.voz)}${r.d.instrumento?' ('+r.d.instrumento+')':''}${r.d.inventario?' · nº '+r.d.inventario:''}`)}</label>
+  <div class="frow" style="gap:8px;margin:0"><select name="ct-est" aria-label="Estado en la entrega">${['Nuevo','Buen estado','Con desperfectos'].map(o=>`<option${o===estIni(r)?' selected':''}>${o}</option>`).join('')}</select><input type="text" name="ct-desp" placeholder="¿Qué desperfectos?" value="${estIni(r)==='Con desperfectos'?esc(r.d.obs||''):''}" style="flex:1;min-width:160px"${estIni(r)==='Con desperfectos'?'':' hidden'}></div>
+  ${tipo==='instrumento'&&!(r.d.marca&&r.d.serie)?'<p class="pc med" style="font-size:13px;margin:6px 0 0">Faltan la marca y modelo o el nº de serie: saldrán en blanco en el contrato. Puedes completarlos con «Editar» antes de generarlo.</p>':''}</div>`};
+ const faltan=[!cfg.contratoDomicilio&&'domicilio',!cfg.contratoCif&&'CIF'].filter(Boolean);
+ modal(`<h2>Contrato de préstamo de ${tipo}</h2><p class="mut" style="margin:-4px 0 12px">Para <b>${esc(nombre(uid))}</b>${S.mi[uid]?.voz?' · '+esc(S.mi[uid].voz):''}</p>
+ <form class="f" id="ctrf" data-tipo="${tipo}" data-u="${esc(uid)}">
+ <div class="w"><fieldset><legend>${tipo==='uniforme'?'Prendas que entran en el contrato y su estado en la entrega':'Instrumento y estado en la entrega'}</legend>${libres.map(fila).join('<hr style="border:0;border-top:1px solid var(--line);margin:10px 0">')}</fieldset></div>
+ ${tipo==='instrumento'?`<div class="w"><label for="ct-acc">Accesorios que se entregan</label><input type="text" id="ct-acc" placeholder="Estuche, boquilla, lira, correa…"></div>`:''}
+ <div class="w"><label for="ct-plazo">Plazo para devolverlo (días)</label><input type="number" id="ct-plazo" min="1" max="365" value="${esc(cfg.contratoPlazo||'15')}" inputmode="numeric" style="max-width:120px"></div>
+ ${faltan.length?`<div class="callout" style="margin:0 0 12px">Todavía no están ${faltan.join(' ni ')} de la agrupación: el contrato saldrá sin ${faltan.length>1?'ellos':'él'}. ${S.gestor?'Se ponen en Ajustes → Contratos de préstamo.':'Los pone un gestor en Ajustes.'}</div>`:''}
+ <p class="mut" style="font-size:13px;margin:0 0 12px">Al generarlo, ${S.mi[uid]&&esMenor(uid,dkey(new Date()))?'sus tutores reciben':'recibe'} un correo para leerlo y firmarlo en la app. Si es menor, firma su padre, madre o tutor/a. Por la agrupación figura «Agrupación Musical Cautivo - Toledo».</p>
+ <div class="acts"><button class="btn pri" type="submit">Generar y enviar para firmar</button><button class="btn" type="button" data-act="close">Cancelar</button></div></form>`);
+}
+/* Leer (y, si toca, firmar) un contrato */
+async function ctrAbrir(id){
+ const c=S.ctr[id];if(!c)return;
+ let d;try{d=await ocupado('Abriendo el contrato…',()=>api('contratoTexto',{id}))}catch(e){toast(errMsg(e));return}
+ const u=c.miembro,m=S.mi[u]||{},yoTutor=u!==S.uid,menor=d.menor;
+ let h=`<h2>Contrato de préstamo de ${esc(c.tipo)}</h2><p class="mut" style="margin:-4px 0 10px">${c.estado==='pendiente'?'Pendiente de firma':c.estado==='firmado'?'Firmado':'Anulado'} · ${esc(S.mi[u]?nombre(u):c.nombre)}</p><div class="papel">${d.html}</div>`;
+ if(c.estado==='pendiente'&&d.puedoFirmar){
+  const tel=menor?(m.tutor2===S.uid?m.tutor2Telefono:m.tutorTelefono)||'':m.telefono||'';
+  h+=`<form class="f" id="firmaf" data-id="${esc(id)}" style="margin-top:16px"><h3 style="margin:0 0 4px">Firma</h3><p class="mut" style="font-size:14px;margin:0 0 12px">${menor?`Como ${esc(m.nombre||'el músico')} es menor de edad, firmas tú en su nombre.`:'Escribe tus datos para el contrato.'} El DNI y el domicilio solo se guardan dentro del contrato firmado.</p>
+  ${menor?`<div class="frow"><div class="w"><label for="fi-tn">Tu nombre y apellidos *</label><input type="text" id="fi-tn" value="${esc(tNom(m)||'')}" autocomplete="name" required></div><div class="w"><label for="fi-td">Tu DNI/NIE *</label><input type="text" id="fi-td" autocomplete="off" placeholder="12345678Z" required style="text-transform:uppercase"></div></div>
+  <div class="w"><fieldset><legend>Eres su… *</legend><div class="frow" style="gap:6px 18px;margin:0">${[['padre','Padre'],['madre','Madre'],['tutor','Tutor/a legal']].map(([k,l])=>`<label style="display:inline-flex;gap:6px;align-items:center;font-weight:400;margin:0"><input type="radio" name="fi-rel" value="${k}"> ${l}</label>`).join('')}</div></fieldset></div>`:''}
+  <div class="frow"><div class="w"><label for="fi-d">DNI/NIE ${menor?'del músico (si lo tiene)':'*'}</label><input type="text" id="fi-d" autocomplete="off" placeholder="12345678Z"${menor?'':' required'} style="text-transform:uppercase"></div><div class="w"><label for="fi-t">Teléfono *</label><input type="tel" id="fi-t" value="${esc(tel)}" autocomplete="tel" required></div></div>
+  <div class="w"><label for="fi-dom">Domicilio ${menor?'del músico ':''}(calle, número, código postal y población) *</label><input type="text" id="fi-dom" autocomplete="street-address" required></div>
+  <div class="w"><label>Firma * <span class="mut" style="font-weight:400">(con el dedo o el ratón)</span></label><div class="firma-box"><canvas id="fi-c" aria-label="Recuadro para firmar"></canvas><span class="firma-ph">Firma aquí</span></div><div style="margin-top:6px"><button class="btn sm" type="button" data-act="fi-borrar">Borrar firma</button></div></div>
+  <div class="w"><label style="display:flex;gap:8px;align-items:flex-start;font-weight:400"><input type="checkbox" id="fi-ok" style="margin-top:4px"> <span>He leído el contrato completo y acepto sus condiciones${menor?', en nombre del menor y asumiendo las obligaciones que en él se establecen':''}. Mi firma dibujada aquí tiene el mismo valor que si firmara en papel.</span></label></div>
+  <div class="acts"><button class="btn pri" type="submit">Firmar el contrato</button><button class="btn" type="button" data-act="close">Ahora no</button></div></form>`;
+ }else if(c.estado==='pendiente'&&!puedeCtr(c.tipo)){
+  h+=`<div class="callout" style="margin-top:14px">${menor?'Este contrato lo tiene que firmar tu padre, madre o tutor/a desde su cuenta de la app.':'Este contrato lo firma la persona que recibe el préstamo.'}</div>`;
+ }
+ modal(h);$('#dlg').classList.add('ancho');const pp=$('#dlg .papel');pp.tabIndex=-1;pp.focus({preventScroll:true});$('#ov').scrollTop=0;
+ if($('#fi-c'))firmaPad($('#fi-c'));
+}
+/* Recuadro de firma */
+function firmaPad(cv){
+ const box=cv.parentElement,r=window.devicePixelRatio||1,w=box.clientWidth,h=180;
+ cv.width=w*r;cv.height=h*r;cv.style.width=w+'px';cv.style.height=h+'px';
+ const x=cv.getContext('2d');x.scale(r,r);x.lineWidth=2.4;x.lineCap='round';x.lineJoin='round';x.strokeStyle='#0D0E10';
+ cv._n=0;let p=null;
+ const pos=e=>{const b=cv.getBoundingClientRect();return [e.clientX-b.left,e.clientY-b.top]};
+ cv.onpointerdown=e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);p=pos(e);x.beginPath();x.moveTo(...p);x.lineTo(p[0]+.1,p[1]+.1);x.stroke();box.classList.add('con')};
+ cv.onpointermove=e=>{if(!p)return;e.preventDefault();const q=pos(e);x.beginPath();x.moveTo(...p);x.lineTo(...q);x.stroke();cv._n+=Math.hypot(q[0]-p[0],q[1]-p[1]);p=q};
+ cv.onpointerup=cv.onpointercancel=()=>{p=null};
+ cv._borrar=()=>{x.clearRect(0,0,w,h);cv._n=0;box.classList.remove('con')};
+}
+/* PNG recortado a lo dibujado */
+function firmaPNG(cv){
+ const x=cv.getContext('2d'),d=x.getImageData(0,0,cv.width,cv.height).data;let x0=cv.width,y0=cv.height,x1=0,y1=0;
+ for(let y=0;y<cv.height;y++)for(let i=0;i<cv.width;i++)if(d[(y*cv.width+i)*4+3]>10){if(i<x0)x0=i;if(i>x1)x1=i;if(y<y0)y0=y;if(y>y1)y1=y}
+ if(x1<=x0)return '';const pad=8,o=document.createElement('canvas'),k=Math.min(1,500/(x1-x0+2*pad));
+ o.width=Math.round((x1-x0+2*pad)*k);o.height=Math.round((y1-y0+2*pad)*k);o.getContext('2d').drawImage(cv,x0-pad,y0-pad,x1-x0+2*pad,y1-y0+2*pad,0,0,o.width,o.height);
+ return o.toDataURL('image/png');
+}
+async function ctrPdf(id){const w=window.open('','_blank');toast('Abriendo el contrato…');
+ try{const d=await api('archivoContrato',{id});const bin=atob(d.datos),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([u8],{type:'application/pdf'}));
+  if(w)w.location=url;else{const a=document.createElement('a');a.href=url;a.download=d.nombre||'contrato.pdf';document.body.appendChild(a);a.click();a.remove()}setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ catch(e){if(w)w.close();toast(errMsg(e))}}
+/* Contratos que me toca ver como músico o tutor */
+const misCtr=()=>{const ps=[S.uid,...(S.tut||[])];return ctrs().filter(c=>ps.includes(c.miembro)&&c.estado!=='anulado')};
+function avisoContratos(){
+ const l=misCtr().filter(c=>c.estado==='pendiente');if(!l.length)return '';
+ return l.map(c=>{const otro=c.miembro!==S.uid,yoMenor=!otro&&esMenor(S.uid,dkey(new Date()));return `<div class="callout ct-aviso"><div style="flex:1"><b>Contrato de préstamo de ${esc(c.tipo)} pendiente de firmar${otro?' · '+esc(nombre(c.miembro)):''}</b><br><span class="mut" style="font-size:14px">${esc(ctrItems(c).join(' · '))}${yoMenor?'. Lo firma tu padre, madre o tutor/a desde su cuenta.':''}</span></div>${yoMenor?`<button class="btn" data-act="ct-leer" data-id="${esc(c.id)}">Leer</button>`:`<button class="btn pri" data-act="ct-leer" data-id="${esc(c.id)}">Leer y firmar</button>`}</div>`}).join('');
+}
+function misContratosPan(){
+ const l=misCtr();if(!l.length)return '';
+ return `<div class="pan" style="margin-top:18px"><h3>Contratos de préstamo</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Uniforme e instrumentos de la agrupación que ${(S.tut||[]).length?'tenéis':'tienes'} en préstamo.</p>${l.map(c=>`<div class="file"><span class="nm">${esc(c.tipo==='uniforme'?'Uniforme':'Instrumento')}${c.miembro!==S.uid?' · '+esc(nombre(c.miembro)):''}<br><span class="mut" style="font-size:13px">${esc(ctrItems(c).join(' · '))}${c.firmadoEl?' · firmado el '+fDT(c.firmadoEl):''}</span></span>${ctrPill(c)}${c.estado==='firmado'?`<button class="btn sm" data-act="ct-pdf" data-id="${esc(c.id)}">Descargar PDF</button>`:`<button class="btn sm pri" data-act="ct-leer" data-id="${esc(c.id)}">Leer y firmar</button>`}</div>`).join('')}</div>`;
+}
+function ctrAjustes(){
+ const cfg=S.cfg||{},pres=mis().find(m=>m.cargo==='Presidente');
+ return `<div class="pan"><h3>Contratos de préstamo (uniforme e instrumentos)</h3><p class="mut" style="font-size:14px;margin:4px 0 10px">Datos de la agrupación que salen en los contratos. Si un dato está vacío, esa parte no se pone (por ejemplo, el CIF hasta que lo tengáis). Por la agrupación siempre figura «Agrupación Musical Cautivo - Toledo», sin firma del Presidente.</p>
+ <form class="f" id="ctrcfg"><div class="frow"><div class="w"><label for="cc-dom">Domicilio de la agrupación</label><input type="text" id="cc-dom" value="${esc(cfg.contratoDomicilio||'')}" placeholder="Calle, número, código postal, Toledo"></div><div class="w"><label for="cc-cif">CIF</label><input type="text" id="cc-cif" value="${esc(cfg.contratoCif||'')}" placeholder="Pendiente" style="text-transform:uppercase"></div></div>
+ <div class="frow"><div class="w"><label for="cc-pres">Presidente/a (nombre en el contrato)</label><input type="text" id="cc-pres" value="${esc(cfg.contratoPresidente||'')}" placeholder="${esc(pres?nombre(pres.id)+' (de su ficha)':'Si se deja vacío, pone «su Presidente»')}"></div><div class="w"><label for="cc-pl">Plazo de devolución por defecto (días)</label><input type="number" id="cc-pl" min="1" max="365" value="${esc(cfg.contratoPlazo||'')}" placeholder="15"></div></div>
+ <div class="acts"><button class="btn pri" type="submit">Guardar</button></div></form></div>`;
+}
+{const mf=V['mi-ficha'];V['mi-ficha']=()=>{const h=mf();return pendientes().length?h:h+misContratosPan()}}
 /* ---- Protocolo ---- */
 function vMerchan(){const rs=regs('protocolo','merchan');return `<div class="tiles"><div class="tile"><b>${rs.reduce((s,r)=>s+(+r.d.cantidad||0),0)}</b><span>Artículos disponibles</span></div><div class="tile"><b>${eur(rs.reduce((s,r)=>s+(+r.d.cantidad||0)*(+r.d.precio||0),0))}</b><span>Valor a precio de venta</span></div></div>`+genLista('protocolo','merchan',{titulo:'Merchandising',extraCol:['Valor',r=>eur((+r.d.cantidad||0)*(+r.d.precio||0))]})}
 /* Datos de una actuación a partir de las respuestas */
@@ -1225,6 +1353,7 @@ V.ajustes=()=>{
  <div class="pan"><h3>Voces y grupos</h3><dl class="kv"><dt>Fuera de instrumentación</dt><dd>${FUERA.map(esc).join(', ')} (sin instrumento; Dirección musical ve todas las partituras; Junta de gobierno, Banderín y Escoltas ninguna)</dd><dt>Viento</dt><dd>${VIENTO.map(esc).join(', ')}</dd><dt>Percusión</dt><dd>${PERC.map(esc).join(', ')}</dd></dl><h3 style="margin-top:18px">Dónde se guarda todo</h3><p>Fichas, convocatorias, respuestas y asistencia se guardan en la hoja de cálculo de la agrupación, cada una en su pestaña. Las partituras se guardan en la carpeta «Partituras AM Cautivo» de Google Drive.</p><p class="mut" style="font-size:14px">Para que alguien entre, dale de alta con su correo de Google en Componentes.</p></div></div>`;
 };
 
+{const aj=V.ajustes;V.ajustes=()=>{const h=aj();const k=h.indexOf('<div class="pan"><h3>Junta de gobierno');return k<0?h+ctrAjustes():h.slice(0,k)+ctrAjustes()+h.slice(k)}}
 /* ---------- render ---------- */
 function render(force){
  if(!S.loaded||!token)return; // sin sesión válida y confirmada por el servidor no se dibuja nada
@@ -1713,6 +1842,13 @@ document.addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-act]');if(!b)return;
  const a=b.dataset.act,id=b.dataset.id;
  if(a==='close'){close();return}
+ if(a==='ct-gen'){ctrGenerar(b.dataset.t,b.dataset.u,b.dataset.i);return}
+ if(a==='ct-leer'){ctrAbrir(id);return}
+ if(a==='ct-pdf'){ctrPdf(id);return}
+ if(a==='ct-est'){S.ctEst=b.dataset.k;render(true);return}
+ if(a==='fi-borrar'){$('#fi-c')?._borrar();return}
+ if(a==='ct-avisar'){enviar('reenviarAvisoContrato',{id}).then(c=>{S.ctr[c.id]=c;toast('Aviso enviado de nuevo');render(true)}).catch(()=>{});return}
+ if(a==='ct-anular'){const c=S.ctr[id];if(!await ask(c.estado==='firmado'?'¿Anular este contrato firmado?':'¿Anular este contrato?','Anular',c.estado==='firmado'?'Úsalo cuando se haya devuelto o haya que rehacerlo. El PDF firmado se conserva.':'Ya no se podrá firmar. Podrás generar otro.'))return;enviar('anularContrato',{id}).then(c=>{S.ctr[c.id]=c;toast('Contrato anulado');render(true)}).catch(()=>{});return}
  if(a==='ask-ok'||a==='ask-no'){close();askRes&&askRes(a==='ask-ok');askRes=null;return}
  if(a==='salir'){salir();return}
  if(a==='ver-actividad'){verActividad();return}
@@ -1850,6 +1986,7 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  const t=e.target;
+ if(t.name==='ct-est'){const d=t.closest('.ct-it').querySelector('[name=ct-desp]');d.hidden=t.value!=='Con desperfectos';if(!d.hidden)d.focus()}
  if(t.closest('form.ficha'))ajustarFicha(t.closest('form.ficha'));
  if(t.id==='pvoz'){S.partVoz=t.value;render(true)}
  if(t.id==='cvoz'){S.compVoz=t.value;render(true)}
@@ -1900,6 +2037,26 @@ document.addEventListener('submit',async e=>{
   const btn=f.querySelector('.btn.ok');btn.disabled=true;btn.textContent='Dando de alta…';
   try{const r=await enviar('aceptarSolicitud',{ref,comp,invitar:!!$('#sa-inv')?.checked&&!!comp.email});if(r.registro)S.reg[r.registro.id]=r.registro;close();toast(`Solicitud aceptada: ${comp.nombre} ya tiene su perfil en la app${r.invitado?' y se le ha enviado la invitación':''}`);S.solTab='Aceptada';cargar()}
   catch{btn.disabled=false;btn.textContent='Confirmar aceptación y dar de alta'}
+  return}
+ if(f.id==='ctrf'){const tipo=f.dataset.tipo,u=f.dataset.u,items=[...f.querySelectorAll('.ct-it')].filter(x=>x.querySelector('[name=ct-sel]').checked).map(x=>({id:x.dataset.id,estado:x.querySelector('[name=ct-est]').value,desperfectos:x.querySelector('[name=ct-desp]').value.trim()}));
+  if(!items.length){toast('Marca al menos una prenda');return}
+  if(items.some(i=>i.estado==='Con desperfectos'&&!i.desperfectos)){toast('Escribe qué desperfectos tiene');return}
+  const btn=f.querySelector('.btn.pri');btn.disabled=true;
+  try{const c=await enviar('generarContrato',{tipo,miembro:u,items,plazo:$('#ct-plazo').value,accesorios:$('#ct-acc')?.value.trim()||''});S.ctr[c.id]=c;close();toast(c.avisado?'Contrato generado. Se ha avisado por correo a '+c.avisado.split(' · ')[0]:'Contrato generado, pero no hay a quién avisar por correo: nadie puede firmarlo en la app.');render(true)}catch{btn.disabled=false}
+  return}
+ if(f.id==='firmaf'){const id=f.dataset.id,c=S.ctr[id],cv=$('#fi-c'),menor=!!$('#fi-tn');
+  const up=x=>x.toUpperCase().replace(/[\s-]/g,''),datos={dni:up($('#fi-d').value),telefono:$('#fi-t').value.trim(),domicilio:$('#fi-dom').value.trim(),acepto:$('#fi-ok').checked};
+  if(menor){datos.tutorNombre=$('#fi-tn').value.trim();datos.tutorDni=up($('#fi-td').value);datos.relacion=f.querySelector('[name=fi-rel]:checked')?.value||'';if(!datos.relacion){toast('Indica si eres el padre, la madre o el tutor/a legal');return}if(!dniOk(datos.tutorDni)){toast('Tu DNI/NIE no es válido. Revisa los números y la letra.');return}}
+  if((!menor||datos.dni)&&!dniOk(datos.dni)){toast('El DNI/NIE'+(menor?' del músico':'')+' no es válido. Revisa los números y la letra.');return}
+  if(datos.domicilio.length<8){toast('Escribe el domicilio completo');return}
+  if(!cv||cv._n<40){toast('Falta la firma: firma en el recuadro blanco');return}
+  if(!datos.acepto){toast('Marca la casilla «He leído el contrato completo y acepto sus condiciones»');return}
+  datos.firma=firmaPNG(cv);
+  const btn=f.querySelector('.btn.pri');btn.disabled=true;
+  try{const r=await ocupado('Firmando el contrato… (puede tardar unos segundos)',()=>api('firmarContrato',{id,datos}));S.ctr[r.id]=r;close();toast('Contrato firmado. Te hemos enviado una copia en PDF por correo.');render(true)}catch(e){toast(errMsg(e));btn.disabled=false}
+  return}
+ if(f.id==='ctrcfg'){const datos={domicilio:$('#cc-dom').value.trim(),cif:$('#cc-cif').value.trim().toUpperCase(),presidente:$('#cc-pres').value.trim(),plazo:$('#cc-pl').value.trim()};
+  try{await enviar('guardarDatosContrato',{datos},'Datos de los contratos guardados');Object.assign(S.cfg,{contratoDomicilio:datos.domicilio,contratoCif:datos.cif,contratoPresidente:datos.presidente,contratoPlazo:datos.plazo});render(true)}catch{}
   return}
  if(f.id==='regf'){const area=f.dataset.a,sec=f.dataset.s,id=f.dataset.id,datos={};
   for(const el of f.querySelectorAll('[name]')){if(el.type==='checkbox'){if(!(el.name in datos))datos[el.name]='';if(el.checked)datos[el.name]=datos[el.name]?datos[el.name]+', '+el.value:el.value}else datos[el.name]=el.value.trim()}
