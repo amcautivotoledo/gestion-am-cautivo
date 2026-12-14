@@ -2199,29 +2199,32 @@ function correoSolicitud_(tipo, q) {
     cuerpo = hola +
       p(v('Le confirmamos que hemos recibido su solicitud de incorporación a la Agrupación Musical Cautivo de Toledo.',
           'Les confirmamos que hemos recibido la solicitud de incorporación de <b>' + nom + '</b> a la Agrupación Musical Cautivo de Toledo.')) +
-      p('La solicitud ya está en manos de la <b>Dirección Musical</b> y de la <b>Presidencia</b>, que la están estudiando. En los próximos días, una persona de la Dirección Musical se pondrá en contacto ' +
-        v('con usted para conocerle y hablar de su experiencia musical', 'con ustedes para conocerles y hablar de la experiencia musical de ' + quien) + (voz ? ' y de la cuerda de ' + voz : '') + '.') +
+      p('La solicitud ya está en manos de la <b>Dirección</b> para estudio. En los próximos días, la Dirección se pondrá en contacto ' +
+        v('con usted para conocerle y hablar de su experiencia musical en formaciones, así como sobre conocimientos musicales y su instrumento seleccionado.',
+          'con ustedes para conocerles y hablar de la experiencia musical de ' + quien + ' en formaciones, así como sobre sus conocimientos musicales y su instrumento seleccionado.')) +
       p(v('Mientras tanto no tiene que hacer nada más. Si desea añadir algo a su solicitud o tiene cualquier duda, puede responder a este correo.',
           'Mientras tanto no tienen que hacer nada más. Si desean añadir algo a la solicitud o tienen cualquier duda, pueden responder a este correo.')) +
+      p(v('Muchas gracias por su interés en formar parte de nuestra familia musical.',
+          'Muchas gracias por su interés en que ' + quien + ' forme parte de nuestra familia musical.')) +
       firma;
   } else if (tipo === 'hueco') {
     asunto = 'Solicitud de incorporación' + (menor && nomC ? ' de ' + nomC : '') + ' · Agrupación Musical Cautivo';
     cuerpo = hola +
-      p(v('Muchas gracias por el interés que ha mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos ha dedicado durante estos días.',
-          'Muchas gracias por el interés que han mostrado en que ' + quien + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos han dedicado durante estos días.')) +
-      p(v('Lamentamos informarle', 'Lamentamos informarles') + ' de que, en este momento, <b>no disponemos de hueco en ' + (voz ? 'la cuerda de ' + voz : 'su cuerda musical') + '</b>.') +
-      p('Su solicitud no se pierde: queda guardada en nuestra <b>lista de espera</b> y, en cuanto se libere una plaza en su cuerda, la Dirección Musical se pondrá en contacto ' + v('con usted', 'con ustedes') + '.') +
+      p(v('Lamentamos informarle', 'Lamentamos informarles') + ' de que, tras estudiar ' + v('su solicitud', 'la solicitud de <b>' + nom + '</b>') + ', en este momento <b>no disponemos de hueco en ' + (voz ? 'la cuerda de ' + voz : 'su cuerda musical') + '</b>.') +
+      p('La solicitud no se pierde: queda guardada en nuestra <b>lista de espera</b> y, en cuanto se libere una plaza en su cuerda, la Dirección se pondrá en contacto ' + v('con usted', 'con ustedes') + '.') +
       p(v('Si mientras tanto cambian sus datos de contacto o ya no le interesa, le agradeceremos que nos lo comunique respondiendo a este correo.',
           'Si mientras tanto cambian sus datos de contacto o ya no les interesa, les agradeceremos que nos lo comuniquen respondiendo a este correo.')) +
+      p(v('Muchas gracias por su interés en formar parte de nuestra familia musical y por el tiempo que nos ha dedicado durante estos días.',
+          'Muchas gracias por su interés en que ' + quien + ' forme parte de nuestra familia musical y por el tiempo que nos han dedicado durante estos días.')) +
       firma;
   } else if (tipo === 'descarte') {
     asunto = 'Solicitud de incorporación' + (menor && nomC ? ' de ' + nomC : '') + ' · Agrupación Musical Cautivo';
     cuerpo = hola +
-      p(v('Muchas gracias por el interés que ha mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos ha dedicado.',
-          'Muchas gracias por el interés que han mostrado en que ' + quien + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos han dedicado.')) +
-      p(v('Sentimos comunicarle', 'Sentimos comunicarles') + ' que, tras estudiar la solicitud, en este momento <b>no disponemos de plazas que se ajusten a ella</b>.') +
-      p(v('Le agradecemos sinceramente su interés y le deseamos lo mejor en su camino musical. Las puertas de la agrupación siguen abiertas y será un placer verle en nuestras actuaciones.',
-          'Les agradecemos sinceramente su interés y les deseamos lo mejor en el camino musical de ' + quien + '. Las puertas de la agrupación siguen abiertas y será un placer verles en nuestras actuaciones.')) +
+      p(v('Sentimos comunicarle', 'Sentimos comunicarles') + ' que, tras estudiar ' + v('su solicitud', 'la solicitud de <b>' + nom + '</b>') + ', en este momento <b>no disponemos de plazas que se ajusten a ella</b>.') +
+      p(v('Le deseamos lo mejor en su camino musical. Las puertas de la agrupación siguen abiertas y será un placer verle en nuestras actuaciones.',
+          'Les deseamos lo mejor en el camino musical de ' + quien + '. Las puertas de la agrupación siguen abiertas y será un placer verles en nuestras actuaciones.')) +
+      p(v('Muchas gracias por su interés en formar parte de nuestra familia musical y por el tiempo que nos ha dedicado.',
+          'Muchas gracias por su interés en que ' + quien + ' forme parte de nuestra familia musical y por el tiempo que nos han dedicado.')) +
       firma;
   } else throw new Error('Tipo de correo no válido');
   return { asunto: asunto, html: marcoCorreo_(cuerpo) };
@@ -2254,7 +2257,8 @@ function mensajeBienvenida_(r, solicitante) {
       '<b>Consulte el próximo ensayo</b> en Inicio o en el Calendario y confirme ' + (tutor ? 'si asistirá ' + quien : 'su asistencia') + '.'
     ]) +
     p('La sesión se queda abierta; solo tendrá que volver a entrar si pasa 90 días sin usarla. Si tiene cualquier problema, puede responder a este correo.') +
-    p('¡Nos vemos en el ensayo!<br>Reciba un cordial saludo,<br><b>Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
+    p('Muchas gracias por formar parte de nuestra familia musical. ¡Nos vemos en el ensayo!') +
+    p('Reciba un cordial saludo,<br><b>Secretaría · Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
   return { asunto: asunto, html: marcoCorreo_(cuerpo) };
 }
 
