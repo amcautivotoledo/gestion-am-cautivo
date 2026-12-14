@@ -175,6 +175,7 @@ const ACCIONES = {
   guardarRegistro: { escribe: true, run: guardarRegistro_ },
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
   archivo: { audita: true, run: archivo_ },
+  archivoGuion: { run: archivoGuion_ },
   abrirSaldo: { escribe: true, gestor: true, run: abrirSaldo_ },
   guiaRecuperacion: { gestor: true, run: function () { return { html: guiaHtml_() }; } },
   copiaMensualAhora: { gestor: true, run: function () { copiaMensual_(); return estadoCopias_(); } },
@@ -592,6 +593,9 @@ function guardarEvento_(req) {
       ofrece: e.tipo === 'actuacion' ? ofrece_({ tipo: 'actuacion', ofrece: e.ofrece }) : '',
       plazo: e.tipo === 'actuacion' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.plazo || '') ? e.plazo : ''
     };
+    // Solo se anulan ensayos: si un ensayo anulado pasa a ser actuación, deja de estar anulado
+    // (si no, la actuación quedaría bloqueada y no se podría quitar la anulación).
+    if (fila.tipo === 'actuacion') fila.anulado = '';
     upsert_('Eventos', ['id'], fila);
     return fila.id;
   });
@@ -1207,6 +1211,7 @@ function limpiezaDiaria_() {
   const todas = props.getProperties(), ahora = Date.now();
   try { asegurarNuevas_(); asegurarHoja_('Auditoria'); } catch (e) {}
   try { conservacion_(); } catch (e) { try { anotarError_('conservacion', String(e)); } catch (e2) {} }
+  try { guionesPrivados_(); } catch (e) {}
   Object.keys(todas).forEach(function (k) {
     try {
       if (k.indexOf('ses_') === 0 && JSON.parse(todas[k]).x < ahora) props.deleteProperty(k);
@@ -1560,6 +1565,25 @@ function marchas_() {
   return filas_('Marchas').map(function (m) { m.repertorios = m.repertorios ? m.repertorios.split('|') : []; return m; });
 }
 
+/* Guion de una marcha: lo abre la junta desde la app. El archivo es privado en Drive
+   (antes se compartía por enlace como las partituras; limpiezaDiaria_ quita ese enlace a los antiguos). */
+function archivoGuion_(req, yo) {
+  if (!yo.ver) throw new Error('Los guiones solo los ve la junta');
+  const m = filas_('Marchas').filter(function (x) { return x.id === req.id; })[0];
+  if (!m || !m.guionId) throw new Error('Esta marcha no tiene guion');
+  const f = DriveApp.getFileById(m.guionId), b = f.getBlob();
+  try { if (f.getSharingAccess() !== DriveApp.Access.PRIVATE) f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+  return { nombre: m.guionNombre || b.getName(), tipo: b.getContentType(), datos: Utilities.base64Encode(b.getBytes()) };
+}
+
+/* Quita el «cualquiera con el enlace» a los guiones subidos antes (una vez al día; son pocos). */
+function guionesPrivados_() {
+  filas_('Marchas').forEach(function (m) {
+    if (!m.guionId) return;
+    try { const f = DriveApp.getFileById(m.guionId); if (f.getSharingAccess() !== DriveApp.Access.PRIVATE) f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+  });
+}
+
 function soloDireccion_(yo) { if (!yo.dirMusical) throw new Error('Solo Dirección musical y los gestores pueden cambiar el repertorio'); }
 
 function guardarMarcha_(req, yo) {
@@ -1590,8 +1614,7 @@ function subirGuion_(req, yo) {
   const bytes = Utilities.base64Decode(req.datos);
   if (bytes.length > MAX_BYTES) throw new Error('Archivo de más de 20 MB');
   const blob = Utilities.newBlob(bytes, req.tipo || 'application/pdf', 'Guion - ' + m.titulo + (/\.\w+$/.exec(txt_(req.nombre)) || ['.pdf'])[0]);
-  const file = carpeta_().createFile(blob);
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const file = carpeta_().createFile(blob);   // privado: solo se abre desde la app (archivoGuion_)
   if (m.guionId) { try { DriveApp.getFileById(m.guionId).setTrashed(true); } catch (e) {} }
   upsert_('Marchas', ['id'], { id: m.id, guionId: file.getId(), guionNombre: blob.getName(), actualizado: ahora_() });
   return marchas_().filter(function (x) { return x.id === m.id; })[0];
@@ -2470,7 +2493,7 @@ function abrirSaldo_(req, yo) {
    - Copia completa de la hoja de cálculo en «Copias de seguridad AM Cautivo/Hoja de cálculo»
      (se guardan las de los últimos 30 días y la del día 1 de cada mes durante un año).
    - Copia de cada partitura, guion y documento de la junta en «…/Archivos» (solo los nuevos;
-     aunque se borre el original, la copia se queda).
+     si se borra el original, la copia se guarda 30 días más y luego va a la papelera).
    - A las 03:00 se comprueba que todo esté bien; si algo falla, se avisa por correo a la
      cuenta de la agrupación explicando cómo arreglarlo. */
 const CARPETA_COPIAS = 'Copias de seguridad AM Cautivo';
@@ -2501,7 +2524,37 @@ function tareasNocturnas_() {
   if (h >= HORA_COPIA && props.getProperty('bk_dia') !== hoy) { copiaSeguridad_(); return; }
   if (h >= HORA_COMPROBACION && props.getProperty('chk_dia') !== hoy) { comprobacion_(false); return; }
   if (hoy.slice(8) === '01' && h >= HORA_MENSUAL && props.getProperty('mes_env') !== hoy.slice(0, 7)) { copiaMensual_(); return; }
-  if (props.getProperty('bk_pend') === '1' && (h < '07:00' || h > '23:00')) espejarArchivos_(Date.now() + 4 * 60000);
+  if (props.getProperty('bk_pend') === '1' && (h < '07:00' || h > '23:00')) { espejarArchivos_(Date.now() + 4 * 60000); return; }
+  if (h >= HORA_COMPROBACION && h < '07:00' && props.getProperty('purga_dia') !== hoy) { props.setProperty('purga_dia', hoy); purgarCopiasBorradas_(Date.now() + 4 * 60000); }
+}
+
+/* Copias de archivos que se borraron en la app (contratos, listados, partituras…): se guardan
+   DIAS_COPIA_BORRADOS días más por si hubo un error y después van a la papelera, para no conservar
+   datos personales sin fecha de fin. La fecha en que se vio borrado el original se anota en la
+   descripción de la copia («idOriginal|borrado:AAAA-MM-DD»). Si el original vuelve, se quita la marca. */
+const DIAS_COPIA_BORRADOS = 30;
+function purgarCopiasBorradas_(limite) {
+  const itC = DriveApp.getFoldersByName(CARPETA_COPIAS); if (!itC.hasNext()) return 0;
+  const itA = itC.next().getFoldersByName('Archivos'); if (!itA.hasNext()) return 0;
+  const hoy = hoyMadrid_(), tope = Utilities.formatDate(new Date(Date.now() - DIAS_COPIA_BORRADOS * 864e5), 'Europe/Madrid', 'yyyy-MM-dd');
+  const subs = itA.next().getFolders();
+  let n = 0;
+  while (subs.hasNext()) {
+    const it = subs.next().getFiles();
+    while (it.hasNext()) {
+      if (Date.now() > limite) return n;
+      const f = it.next();
+      if (f.isTrashed()) continue;
+      const d = String(f.getDescription() || ''), id = d.split('|')[0], marca = (/\|borrado:(\d{4}-\d{2}-\d{2})/.exec(d) || [])[1] || '';
+      if (!id) continue;
+      let vivo = false;
+      try { vivo = !DriveApp.getFileById(id).isTrashed(); } catch (e) { vivo = false; }
+      if (vivo) { if (marca) f.setDescription(id); continue; }
+      if (!marca) f.setDescription(id + '|borrado:' + hoy);
+      else if (marca <= tope) { f.setTrashed(true); n++; }
+    }
+  }
+  return n;
 }
 
 function copiaSeguridad_() {
@@ -2587,12 +2640,12 @@ function espejarArchivos_(limite) {
   [carpeta_(), carpetaJunta_()].some(function (orig) {
     const dest = subcarpeta_(raiz, orig.getName()), hechos = {};
     const ya = dest.getFiles();
-    while (ya.hasNext()) { const d = ya.next().getDescription(); if (d) hechos[d] = 1; }
+    while (ya.hasNext()) { const d = String(ya.next().getDescription() || '').split('|')[0]; if (d) hechos[d] = 1; }
     const it = orig.getFiles();
     while (it.hasNext()) {
       if (Date.now() > limite) { pendiente = true; return true; }
       const f = it.next(), id = f.getId();
-      if (hechos[id]) continue;
+      if (hechos[id] || f.isTrashed()) continue;
       f.makeCopy(f.getName(), dest).setDescription(id);   // la descripción guarda el archivo original
       n++;
     }
@@ -2760,7 +2813,7 @@ function guiaHtml_() {
   H('3. Recuperar una pestaña o datos borrados') +
   ol(['Entra en Google Drive con la cuenta de la agrupación y abre la carpeta «' + CARPETA_COPIAS + '» → «Hoja de cálculo».', 'Abre la copia del día anterior al problema (se guardan los últimos 30 días y la del día 1 de cada mes durante un año). Si es más antigua, usa el Excel de un correo mensual.', 'En la copia, haz clic derecho en la pestaña que quieres recuperar → <b>Copiar en → Hoja de cálculo existente</b> → elige «Gestión AM Cautivo».', 'En la hoja original, borra la pestaña estropeada (clic derecho → Eliminar) y cambia el nombre de la copia nueva quitándole «Copia de». <b>El nombre tiene que quedar exactamente igual</b> (por ejemplo «Componentes»).', 'Si solo faltan unas filas, es más fácil copiar esas filas de la copia y pegarlas al final de la pestaña original.', 'No cambies nunca los títulos de la fila 1 de ninguna pestaña: la app busca las columnas por ese nombre.']) +
   H('4. Recuperar una partitura o un documento') +
-  ol(['Mira primero la <b>papelera de Google Drive</b>: lo borrado se puede restaurar durante 30 días (clic derecho → Restaurar). Si se restaura, vuelve a funcionar en la app sin hacer nada más.', 'Si no está, abre «' + CARPETA_COPIAS + '» → «Archivos». Ahí hay una copia de cada archivo con su nombre original.', 'Súbelo de nuevo desde la app (Partituras, o el apartado de la Junta correspondiente).']) +
+  ol(['Mira primero la <b>papelera de Google Drive</b>: lo borrado se puede restaurar durante 30 días (clic derecho → Restaurar). Si se restaura, vuelve a funcionar en la app sin hacer nada más.', 'Si no está, abre «' + CARPETA_COPIAS + '» → «Archivos». Ahí hay una copia de cada archivo con su nombre original (de lo borrado en la app, durante 30 días).', 'Súbelo de nuevo desde la app (Partituras, o el apartado de la Junta correspondiente).']) +
   H('5. Se ha borrado la hoja de cálculo entera (la cuenta sigue bien)') +
   ol(['Busca la hoja en la <b>papelera de Drive</b>. Si está, restáurala y ya está: todo vuelve a funcionar igual.', 'Si no está: abre la copia de seguridad más reciente («' + CARPETA_COPIAS + '» → «Hoja de cálculo»), ve a <b>Archivo → Hacer una copia</b>, ponle el nombre «Gestión AM Cautivo» y guárdala en Mi unidad.', 'Esa copia ya trae el servidor (Apps Script) dentro. Ábrela y ve a <b>Extensiones → Apps Script</b>. Comprueba que está el código (archivo Code.gs). Si estuviera vacío, pega el código del apartado 6, paso 3.', 'Sigue el apartado 6 desde el <b>paso 4</b> (permisos, implementar y poner la nueva dirección en config.js).']) +
   H('6. Empezar de cero (cuenta perdida o todo borrado)') +
