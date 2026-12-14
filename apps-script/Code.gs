@@ -18,7 +18,7 @@ const URL_APP = 'https://amcautivotoledo.github.io/gestion-am-cautivo/';
 const HOJAS = {
   Componentes: ['email', 'nombre', 'apellidos', 'nacimiento', 'telefono', 'emailContacto', 'ingreso', 'voz', 'chaqueta', 'talla', 'instrumento', 'nserie', 'obs', 'alta', 'actualizado', 'cargo', 'tutor', 'cornetaPistones', 'seriePistones', 'mantolin', 'fichaCompleta', 'tutorNombre', 'tutorTelefono', 'privacidad', 'imagen', 'imagenFecha', 'confidencialidad', 'tutor2', 'tutor2Nombre', 'tutor2Telefono'],
   Gestores: ['email', 'nota', 'confidencialidad'],
-  Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece', 'plazo', 'cerrada'],
+  Eventos: ['id', 'tipo', 'titulo', 'fecha', 'hora', 'horaFin', 'lugar', 'uniformidad', 'notas', 'voces', 'creado', 'ofrece', 'plazo', 'cerrada', 'anulado'],
   Respuestas: ['eventoId', 'email', 'evento', 'componente', 'respuesta', 'motivoTipo', 'motivo', 'fecha', 'transporte', 'acompanante', 'alojamiento', 'por'],
   Asistencia: ['eventoId', 'email', 'evento', 'componente', 'estado', 'marcadoPor', 'fecha'],
   Partituras: ['id', 'obra', 'voz', 'fileId', 'nombre', 'bytes', 'subida', 'numeros'],
@@ -156,6 +156,7 @@ const ACCIONES = {
   cerrarEvento: { escribe: true, gestor: true, run: cerrarEvento_ },
   partituraArchivo: { run: partituraArchivo_ },
   borrarEvento: { audita: true, escribe: true, gestor: true, run: borrarEvento_ },
+  anularEvento: { audita: true, escribe: true, gestor: true, run: anularEvento_ },
   marcar: { escribe: true, run: marcar_ },
   subirPartitura: { escribe: true, gestor: true, run: subirPartitura_ },
   enviarListado: { gestor: true, run: enviarListadoAhora_ },
@@ -473,6 +474,7 @@ function reabrirFicha_(req) {
 function responder_(req, yo) {
   const ev = filas_('Eventos').filter(function (e) { return e.id === req.eventoId; })[0];
   if (!ev) throw new Error('El evento ya no existe');
+  if (ev.anulado) throw new Error('Este ensayo está anulado: no hace falta responder.');
   const si = req.e === 'si';
   if (!yo.porGestor && ev.tipo === 'actuacion') {
     if (ev.cerrada) throw new Error('La convocatoria de esta actuación ya está cerrada. Si hace falta cambiar tu respuesta, avisa a la junta.');
@@ -581,11 +583,29 @@ function guardarEvento_(req) {
   });
 }
 
+/* Eliminar del todo: el evento, sus respuestas, su asistencia, su formación y sus marcas internas
+   (listado enviado, aviso de plazo). Los documentos ya archivados en la Junta (Excel del cierre) se conservan. */
 function borrarEvento_(req) {
+  if (!req.id) throw new Error('Falta el evento');
   borrar_('Eventos', function (r) { return r.id === req.id; });
   borrar_('Respuestas', function (r) { return r.eventoId === req.id; });
   borrar_('Asistencia', function (r) { return r.eventoId === req.id; });
+  try { borrar_('Formaciones', function (r) { return r.id === 'ev_' + req.id || r.evento === req.id; }); } catch (e) {}
+  const props = PropertiesService.getScriptProperties();
+  ['listado_', 'plz_'].forEach(function (k) { props.deleteProperty(k + req.id); });
   return true;
+}
+
+/* Anular un ensayo (o quitar la anulación): sigue en el calendario con un aspa roja, pero nadie puede
+   responder, no se envía el listado y no cuenta para la asistencia. Se guardan las respuestas por si se reactiva. */
+function anularEvento_(req) {
+  asegurarNuevas_();
+  const ev = filas_('Eventos').filter(function (e) { return e.id === req.id; })[0];
+  if (!ev) throw new Error('El evento ya no existe');
+  if (ev.tipo !== 'ensayo') throw new Error('Solo se pueden anular ensayos');
+  const anulado = req.anular ? ahora_() : '';
+  upsert_('Eventos', ['id'], { id: ev.id, anulado: anulado });
+  return { anulado: anulado };
 }
 
 function marcar_(req, yo) {
@@ -634,7 +654,7 @@ function marcarNumeros_(req) {
 }
 
 /* Columnas añadidas después de crear la hoja: se crean solas, vacías. */
-const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada'], Respuestas: ['alojamiento', 'por'], Componentes: ['privacidad', 'imagen', 'imagenFecha', 'confidencialidad', 'tutor2', 'tutor2Nombre', 'tutor2Telefono'], Gestores: ['confidencialidad'] };
+const COLUMNAS_NUEVAS = { Partituras: ['numeros'], Eventos: ['ofrece', 'plazo', 'cerrada', 'anulado'], Respuestas: ['alojamiento', 'por'], Componentes: ['privacidad', 'imagen', 'imagenFecha', 'confidencialidad', 'tutor2', 'tutor2Nombre', 'tutor2Telefono'], Gestores: ['confidencialidad'] };
 function asegurarNuevas_() {
   Object.keys(COLUMNAS_NUEVAS).forEach(function (n) {
     const sh = SpreadsheetApp.getActive().getSheetByName(n);
@@ -888,7 +908,7 @@ const LISTADO_TARDE_MIN = 30;  // si el activador se retrasa, aún se envía has
 function listadosPendientes_() {
   const ahora = Date.now();
   const pend = filas_('Eventos').filter(function (e) {
-    if (e.tipo !== 'ensayo' || !/^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) return false;
+    if (e.tipo !== 'ensayo' || e.anulado || !/^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) return false;
     const falta = (inicioEvento_(e).getTime() - ahora) / 60000;
     return falta <= AVISO_MIN && falta >= -LISTADO_TARDE_MIN;
   });
@@ -942,6 +962,7 @@ function estadoListados_() {
 function enviarListadoAhora_(req) {
   const e = filas_('Eventos').filter(function (x) { return x.id === req.id; })[0];
   if (!e) throw new Error('El evento ya no existe');
+  if (e.anulado) throw new Error('Este ensayo está anulado');
   try {
     return enviarListado_(e);   // el envío a mano no impide el automático de 15 min antes
   } catch (err) {
@@ -2226,6 +2247,7 @@ function detalleAuditoria_(req, yo) {
   if (a === 'gestores') return (req.quitar ? 'quita gestor ' : 'añade gestor ') + req.email;
   if (a === 'privacidad') return (String(req.email || yo.email).toLowerCase() !== yo.email ? 'por ' + req.email + ' · ' : '') + (req.aceptar ? 'acepta aviso ' + PRIV_VER : '') + (req.imagen ? ' · imagen: ' + req.imagen : '');
   if (a === 'archivo' || a === 'borrarEvento') return 'id ' + (req.id || '');
+  if (a === 'anularEvento') return (req.anular ? 'anular' : 'quitar anulación') + ' · id ' + (req.id || '');
   if (a === 'responderPor') return 'respuesta de ' + req.email + ' a ' + req.eventoId;
   if (a === 'cambiarCorreo') return 'cambia el correo ' + req.antes + ' por ' + req.nuevo + (req.invitar ? ' y le invita' : '');
   if (a === 'invitar') return req.email ? 'a ' + req.email : 'invitaciones pendientes';
