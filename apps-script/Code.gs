@@ -2197,8 +2197,8 @@ function correoSolicitud_(tipo, q) {
   if (tipo === 'estudio') {
     asunto = v('Hemos recibido su solicitud', 'Hemos recibido la solicitud de ' + (nomC || 'incorporación')) + ' · Agrupación Musical Cautivo';
     cuerpo = hola +
-      p(v('Le confirmamos que hemos recibido su solicitud de incorporación a la Agrupación Musical Cautivo de Toledo. Muchas gracias por su interés en formar parte de nuestra familia musical.',
-          'Les confirmamos que hemos recibido la solicitud de incorporación de <b>' + nom + '</b> a la Agrupación Musical Cautivo de Toledo. Muchas gracias por su interés en formar parte de nuestra familia musical.')) +
+      p(v('Le confirmamos que hemos recibido su solicitud de incorporación a la Agrupación Musical Cautivo de Toledo.',
+          'Les confirmamos que hemos recibido la solicitud de incorporación de <b>' + nom + '</b> a la Agrupación Musical Cautivo de Toledo.')) +
       p('La solicitud ya está en manos de la <b>Dirección Musical</b> y de la <b>Presidencia</b>, que la están estudiando. En los próximos días, una persona de la Dirección Musical se pondrá en contacto ' +
         v('con usted para conocerle y hablar de su experiencia musical', 'con ustedes para conocerles y hablar de la experiencia musical de ' + quien) + (voz ? ' y de la cuerda de ' + voz : '') + '.') +
       p(v('Mientras tanto no tiene que hacer nada más. Si desea añadir algo a su solicitud o tiene cualquier duda, puede responder a este correo.',
