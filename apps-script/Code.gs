@@ -303,7 +303,7 @@ function cargar_(req, yo) {
     registros: yo.ver ? registros_() : [],
     contratos: contratosPara_(yo),
     solicitudes: yo.ver && !accesoCompleto_(yo) ? { hoja: '', cabecera: [], filas: [], restringido: true } : yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
-    push: (function () { try { return puedeArea_(yo, 'secretaria') ? { pub: clavePush_().pub, mios: misPush_(yo.email) } : null; } catch (e) { return null; } })(),
+    push: (function () { try { return esSecretario_(yo) ? { pub: clavePush_().pub, mios: misPush_(yo.email) } : null; } catch (e) { return null; } })(),
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
     copias: yo.gestor ? estadoCopias_() : null,
     listados: yo.gestor || yo.dirMusical ? estadoListados_() : null
@@ -2101,7 +2101,7 @@ function aceptarSolicitud_(req, yo) {
 }
 
 /* Suscripciones de avisos: propiedad «push_<hash del endpoint>» = { e: correo, ep: endpoint, f: fecha }.
-   Solo pueden activarlas quienes gestionan Secretaría (titular y gestores). */
+   Solo puede activarlas quien tiene el cargo Secretario/RRSS. */
 function suscripcionesPush_() {
   const props = PropertiesService.getScriptProperties().getProperties(), out = [];
   Object.keys(props).forEach(function (k) {
@@ -2112,7 +2112,7 @@ function suscripcionesPush_() {
 }
 
 function guardarPush_(req, yo) {
-  if (!puedeArea_(yo, 'secretaria')) throw new Error('Los avisos de solicitudes son para Secretaría y los gestores');
+  if (!esSecretario_(yo)) throw new Error('Los avisos de solicitudes son solo para quien tiene el cargo de Secretario/RRSS');
   const ep = String((req.sub && req.sub.endpoint) || req.endpoint || '');
   if (!/^https:\/\/[^\s]{10,900}$/.test(ep)) throw new Error('Este navegador no ha dado una dirección de avisos válida');
   const props = PropertiesService.getScriptProperties(), k = 'push_' + hash_(ep);
@@ -2141,17 +2141,15 @@ function enviarPush_(emails) {
   return ok;
 }
 
-/* Quién recibe el aviso de una solicitud nueva: el titular de Secretaría y los gestores
-   (solo les llega si han activado los avisos en su móvil). */
+/* Quién recibe el aviso de una solicitud nueva: SOLO quien tiene el cargo Secretario/RRSS
+   (decisión del usuario, 14/12/2026), y solo si ha activado los avisos en su móvil. */
+function esSecretario_(yo) { return !!yo && yo.cargo === 'Secretario/RRSS'; }
 function avisadosSolicitudes_() {
-  const out = [propietario_()];
-  filas_('Gestores').forEach(function (g) { if (g.email && out.indexOf(g.email) < 0) out.push(g.email); });
-  filas_('Componentes').forEach(function (c) { if (c.cargo === 'Secretario/RRSS' && out.indexOf(c.email) < 0) out.push(c.email); });
-  return out;
+  return filas_('Componentes').filter(function (c) { return c.cargo === 'Secretario/RRSS'; }).map(function (c) { return c.email; });
 }
 
 /* Activador de 5 minutos: por cada fila nueva del formulario, un aviso al móvil.
-   Si nadie tiene los avisos activados, va un correo al titular de Secretaría (o a la cuenta de la banda). */
+   Si al secretario no le llega ningún aviso (no los tiene activados), va un correo al titular de Secretaría (o a la cuenta de la banda). */
 function avisosSolicitudes_() {
   const so = solicitudes_(), n = (so.filas || []).length, props = PropertiesService.getScriptProperties();
   const prev = props.getProperty('sol_n');
@@ -2174,7 +2172,7 @@ function avisosSolicitudes_() {
 
 /* Prueba: un aviso a los móviles de quien lo pide. */
 function probarPush_(req, yo) {
-  if (!puedeArea_(yo, 'secretaria')) throw new Error('Los avisos de solicitudes son para Secretaría y los gestores');
+  if (!esSecretario_(yo)) throw new Error('Los avisos de solicitudes son solo para quien tiene el cargo de Secretario/RRSS');
   return { llegados: enviarPush_([yo.email]), mios: misPush_(yo.email) };
 }
 
@@ -2185,76 +2183,78 @@ function marcoCorreo_(cuerpo) {
     '<div style="border:1px solid #e5e7eb;border-top:0;padding:22px;border-radius:0 0 10px 10px">' + cuerpo + '</div></div>';
 }
 
-/* Textos de los correos de cada paso. q = { nombre, menor (la solicitud es de un menor y escribe su familia), voz } */
+/* Textos de los correos de cada paso (de usted). q = { nombre, menor (la solicitud es de un menor y se escribe a su familia), voz } */
 function correoSolicitud_(tipo, q) {
   const p = function (t) { return '<p style="margin:0 0 14px">' + t + '</p>'; };
-  const nom = esc_(String(q.nombre || '').trim()), pn = esc_(String(q.nombre || '').trim().split(/\s+/)[0] || '');
+  const nomC = String(q.nombre || '').trim(), nom = esc_(nomC), pn = esc_(nomC.split(/\s+/)[0] || '');
   const menor = !!q.menor, voz = esc_(String(q.voz || '').trim());
-  const hola = p(menor ? 'Hola:' : 'Hola' + (pn ? ', ' + pn : '') + ':');
-  const firma = p('Un saludo,<br><b>Secretaría · Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
-  const v = function (tu, vos) { return menor ? vos : tu; };
+  // Trato de usted: «usted» al solicitante adulto; «ustedes» a la familia si es menor.
+  const v = function (ud, uds) { return menor ? uds : ud; };
+  const hola = p(menor ? 'Estimada familia:' : 'Estimado/a ' + (nom || 'solicitante') + ':');
+  const quien = pn || 'su hijo/a';
+  const firma = p('Reciba' + v('', 'n') + ' un cordial saludo,<br><b>Secretaría · Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
   let asunto, cuerpo;
   if (tipo === 'estudio') {
-    asunto = v('Hemos recibido tu solicitud', 'Hemos recibido la solicitud de ' + (String(q.nombre || '').trim() || 'incorporación')) + ' · Agrupación Musical Cautivo';
+    asunto = v('Hemos recibido su solicitud', 'Hemos recibido la solicitud de ' + (nomC || 'incorporación')) + ' · Agrupación Musical Cautivo';
     cuerpo = hola +
-      p(v('Te confirmamos que hemos recibido tu solicitud de incorporación a la Agrupación Musical Cautivo de Toledo. Muchas gracias por tu interés en formar parte de nuestra familia musical.',
-          'Os confirmamos que hemos recibido la solicitud de incorporación de <b>' + nom + '</b> a la Agrupación Musical Cautivo de Toledo. Muchas gracias por vuestro interés en formar parte de nuestra familia musical.')) +
+      p(v('Le confirmamos que hemos recibido su solicitud de incorporación a la Agrupación Musical Cautivo de Toledo. Muchas gracias por su interés en formar parte de nuestra familia musical.',
+          'Les confirmamos que hemos recibido la solicitud de incorporación de <b>' + nom + '</b> a la Agrupación Musical Cautivo de Toledo. Muchas gracias por su interés en formar parte de nuestra familia musical.')) +
       p('La solicitud ya está en manos de la <b>Dirección Musical</b> y de la <b>Presidencia</b>, que la están estudiando. En los próximos días, una persona de la Dirección Musical se pondrá en contacto ' +
-        v('contigo para conocerte y hablar de tu experiencia musical', 'con vosotros para conoceros y hablar de la experiencia musical de ' + (pn || 'vuestro hijo/a')) + (voz ? ' y de la cuerda de ' + voz : '') + '.') +
-      p(v('Mientras tanto no tienes que hacer nada más. Si quieres añadir algo a tu solicitud o tienes cualquier duda, puedes responder a este correo.',
-          'Mientras tanto no tenéis que hacer nada más. Si queréis añadir algo a la solicitud o tenéis cualquier duda, podéis responder a este correo.')) +
+        v('con usted para conocerle y hablar de su experiencia musical', 'con ustedes para conocerles y hablar de la experiencia musical de ' + quien) + (voz ? ' y de la cuerda de ' + voz : '') + '.') +
+      p(v('Mientras tanto no tiene que hacer nada más. Si desea añadir algo a su solicitud o tiene cualquier duda, puede responder a este correo.',
+          'Mientras tanto no tienen que hacer nada más. Si desean añadir algo a la solicitud o tienen cualquier duda, pueden responder a este correo.')) +
       firma;
   } else if (tipo === 'hueco') {
-    asunto = 'Solicitud de incorporación' + (menor && q.nombre ? ' de ' + q.nombre : '') + ' · Agrupación Musical Cautivo';
+    asunto = 'Solicitud de incorporación' + (menor && nomC ? ' de ' + nomC : '') + ' · Agrupación Musical Cautivo';
     cuerpo = hola +
-      p(v('Muchas gracias por el interés que has mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos has dedicado durante estos días.',
-          'Muchas gracias por el interés que habéis mostrado en que ' + (pn || 'vuestro hijo/a') + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos habéis dedicado durante estos días.')) +
-      p(v('Lamentamos informarte', 'Lamentamos informaros') + ' de que, en este momento, <b>no disponemos de hueco en ' + (voz ? 'la cuerda de ' + voz : v('tu cuerda musical', 'su cuerda musical')) + '</b>.') +
-      p('La solicitud no se pierde: queda guardada en nuestra <b>lista de espera</b> y, en cuanto se libere una plaza en ' + v('tu', 'su') + ' cuerda, la Dirección Musical se pondrá en contacto ' + v('contigo', 'con vosotros') + '.') +
-      p(v('Si mientras tanto cambian tus datos de contacto o ya no te interesa, te agradeceremos que nos lo comuniques respondiendo a este correo.',
-          'Si mientras tanto cambian vuestros datos de contacto o ya no os interesa, os agradeceremos que nos lo comuniquéis respondiendo a este correo.')) +
+      p(v('Muchas gracias por el interés que ha mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos ha dedicado durante estos días.',
+          'Muchas gracias por el interés que han mostrado en que ' + quien + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos han dedicado durante estos días.')) +
+      p(v('Lamentamos informarle', 'Lamentamos informarles') + ' de que, en este momento, <b>no disponemos de hueco en ' + (voz ? 'la cuerda de ' + voz : 'su cuerda musical') + '</b>.') +
+      p('Su solicitud no se pierde: queda guardada en nuestra <b>lista de espera</b> y, en cuanto se libere una plaza en su cuerda, la Dirección Musical se pondrá en contacto ' + v('con usted', 'con ustedes') + '.') +
+      p(v('Si mientras tanto cambian sus datos de contacto o ya no le interesa, le agradeceremos que nos lo comunique respondiendo a este correo.',
+          'Si mientras tanto cambian sus datos de contacto o ya no les interesa, les agradeceremos que nos lo comuniquen respondiendo a este correo.')) +
       firma;
   } else if (tipo === 'descarte') {
-    asunto = 'Solicitud de incorporación' + (menor && q.nombre ? ' de ' + q.nombre : '') + ' · Agrupación Musical Cautivo';
+    asunto = 'Solicitud de incorporación' + (menor && nomC ? ' de ' + nomC : '') + ' · Agrupación Musical Cautivo';
     cuerpo = hola +
-      p(v('Muchas gracias por el interés que has mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos has dedicado.',
-          'Muchas gracias por el interés que habéis mostrado en que ' + (pn || 'vuestro hijo/a') + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos habéis dedicado.')) +
-      p(v('Sentimos comunicarte', 'Sentimos comunicaros') + ' que, tras estudiar la solicitud, en este momento <b>no disponemos de plazas que se ajusten a ella</b>.') +
-      p(v('Te agradecemos sinceramente tu interés y te deseamos lo mejor en tu camino musical. Las puertas de la agrupación siguen abiertas y será un placer verte en nuestras actuaciones.',
-          'Os agradecemos sinceramente vuestro interés y os deseamos lo mejor en el camino musical de ' + (pn || 'vuestro hijo/a') + '. Las puertas de la agrupación siguen abiertas y será un placer veros en nuestras actuaciones.')) +
+      p(v('Muchas gracias por el interés que ha mostrado en formar parte de la Agrupación Musical Cautivo y por el tiempo que nos ha dedicado.',
+          'Muchas gracias por el interés que han mostrado en que ' + quien + ' forme parte de la Agrupación Musical Cautivo y por el tiempo que nos han dedicado.')) +
+      p(v('Sentimos comunicarle', 'Sentimos comunicarles') + ' que, tras estudiar la solicitud, en este momento <b>no disponemos de plazas que se ajusten a ella</b>.') +
+      p(v('Le agradecemos sinceramente su interés y le deseamos lo mejor en su camino musical. Las puertas de la agrupación siguen abiertas y será un placer verle en nuestras actuaciones.',
+          'Les agradecemos sinceramente su interés y les deseamos lo mejor en el camino musical de ' + quien + '. Las puertas de la agrupación siguen abiertas y será un placer verles en nuestras actuaciones.')) +
       firma;
   } else throw new Error('Tipo de correo no válido');
   return { asunto: asunto, html: marcoCorreo_(cuerpo) };
 }
 
-/* Correo de bienvenida tras aceptar: enhorabuena + alta en la app + qué hacer ahora. r como en destinatariosInv_. */
+/* Correo de bienvenida tras aceptar (de usted): enhorabuena + alta en la app + qué hacer ahora. r como en destinatariosInv_. */
 function mensajeBienvenida_(r, solicitante) {
-  const nom = primerNombre_(r), tutor = r.hijos && r.hijos.length > 0;
+  const nombreR = String(r.nombre || '').trim(), tutor = r.hijos && r.hijos.length > 0;
   const quien = esc_(String(solicitante || (r.hijos || [])[0] || '').trim());
   const p = function (t) { return '<p style="margin:0 0 14px">' + t + '</p>'; };
   const h = function (t) { return '<h3 style="font-size:16px;margin:22px 0 8px;color:#0D0E10">' + t + '</h3>'; };
   const ol = function (a) { return '<ol style="margin:0 0 14px;padding-left:22px">' + a.map(function (x) { return '<li style="margin:0 0 8px">' + x + '</li>'; }).join('') + '</ol>'; };
-  const asunto = tutor ? '¡Enhorabuena! ' + (solicitante || 'Vuestro hijo/a') + ' ya forma parte de la Agrupación Musical Cautivo' : '¡Enhorabuena! Ya formas parte de la Agrupación Musical Cautivo';
-  const cuerpo = p('Hola' + (nom ? ', ' + esc_(nom) : '') + ':') +
+  const asunto = tutor ? '¡Enhorabuena! ' + (solicitante || 'Su hijo/a') + ' ya forma parte de la Agrupación Musical Cautivo' : '¡Enhorabuena! Ya forma parte de la Agrupación Musical Cautivo';
+  const cuerpo = p(nombreR ? 'Estimado/a ' + esc_(nombreR) + ':' : (tutor ? 'Estimada familia:' : 'Estimado/a componente:')) +
     (tutor
-      ? p('¡Enhorabuena! Nos alegra comunicaros que la solicitud de <b>' + quien + '</b> ha sido <b>aceptada</b> y que desde hoy forma parte de la Agrupación Musical Cautivo de Toledo. ¡Bienvenidos a la familia!') +
-        p('Acabamos de dar de alta a ' + quien + ' en la <b>aplicación de gestión de la agrupación</b>. Como tutor/a, desde ella podrás ver el calendario de ensayos y actuaciones y confirmar su asistencia, consultar sus partituras y su sitio en cada formación, y mantener sus datos al día.')
-      : p('¡Enhorabuena! Nos alegra comunicarte que tu solicitud ha sido <b>aceptada</b> y que desde hoy formas parte de la Agrupación Musical Cautivo de Toledo. ¡Bienvenido/a a la familia!') +
-        p('Acabamos de darte de alta en la <b>aplicación de gestión de la agrupación</b>. Desde ella verás el calendario de ensayos y actuaciones y confirmarás tu asistencia, descargarás las partituras de tu voz, verás tu sitio en cada formación y mantendrás tus datos al día.')) +
+      ? p('¡Enhorabuena! Nos alegra comunicarle que la solicitud de <b>' + quien + '</b> ha sido <b>aceptada</b> y que desde hoy forma parte de la Agrupación Musical Cautivo de Toledo. ¡Bienvenidos a la familia!') +
+        p('Acabamos de dar de alta a ' + quien + ' en la <b>aplicación de gestión de la agrupación</b>. Como tutor/a, desde ella podrá ver el calendario de ensayos y actuaciones y confirmar su asistencia, consultar sus partituras y su sitio en cada formación, y mantener sus datos al día.')
+      : p('¡Enhorabuena! Nos alegra comunicarle que su solicitud ha sido <b>aceptada</b> y que desde hoy forma parte de la Agrupación Musical Cautivo de Toledo. ¡Bienvenido/a a la familia!') +
+        p('Acabamos de darle de alta en la <b>aplicación de gestión de la agrupación</b>. Desde ella podrá ver el calendario de ensayos y actuaciones y confirmar su asistencia, descargar las partituras de su voz, ver su sitio en cada formación y mantener sus datos al día.')) +
     '<p style="text-align:center;margin:22px 0"><a href="' + URL_APP + '" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:bold;display:inline-block">Entrar en la app</a></p>' +
-    h('Qué tienes que hacer ahora') +
+    h('Qué tiene que hacer ahora') +
     ol([
-      '<b>Instala la app en tu móvil.</b> Abre el botón de arriba y:<br>· <b>Android:</b> con Chrome, toca el menú ⋮ y elige «Instalar aplicación» (o «Añadir a pantalla de inicio»).<br>· <b>iPhone:</b> con Safari, toca el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio».',
-      '<b>Entra con este correo: ' + esc_(r.email) + '.</b> Si es de Gmail, pulsa «Iniciar sesión con Google». Si es de otro tipo (Hotmail, Outlook, iCloud, Yahoo…), pulsa «Entrar con un código por correo» y te llegará un código de 6 dígitos (si no lo ves, mira en el correo no deseado).',
+      '<b>Instale la app en su móvil.</b> Abra el botón de arriba y:<br>· <b>Android:</b> con Chrome, toque el menú ⋮ y elija «Instalar aplicación» (o «Añadir a pantalla de inicio»).<br>· <b>iPhone:</b> con Safari, toque el botón Compartir (el cuadrado con la flecha) y elija «Añadir a pantalla de inicio».',
+      '<b>Entre con este correo: ' + esc_(r.email) + '.</b> Si es de Gmail, pulse «Iniciar sesión con Google». Si es de otro tipo (Hotmail, Outlook, iCloud, Yahoo…), pulse «Entrar con un código por correo» y le llegará un código de 6 dígitos (si no lo ve, mire en el correo no deseado).',
       tutor
-        ? '<b>Rellena los datos.</b> La primera vez, la app te pedirá tus datos como tutor/a (nombre y teléfono) y después la ficha de ' + quien + ': fecha de nacimiento, teléfono, voz, chaqueta, instrumento… Es obligatorio completarla.'
-        : '<b>Rellena tu ficha.</b> La primera vez, la app te pedirá tus datos personales: fecha de nacimiento, teléfono, voz, chaqueta, instrumento… Es obligatorio completarla.',
-      '<b>Revisa bien los datos antes de guardar:</b> una vez guardada, la ficha queda bloqueada y solo la junta puede modificarla.',
-      '<b>Lee el aviso de privacidad</b> que aparece al entrar y decide si autorizas las fotos y vídeos.',
-      '<b>Mira el próximo ensayo</b> en Inicio o en el Calendario y confirma ' + (tutor ? 'si asistirá' : 'tu asistencia') + '.'
+        ? '<b>Rellene los datos.</b> La primera vez, la app le pedirá sus datos como tutor/a (nombre y teléfono) y después la ficha de ' + quien + ': fecha de nacimiento, teléfono, voz, chaqueta, instrumento… Es obligatorio completarla.'
+        : '<b>Rellene su ficha.</b> La primera vez, la app le pedirá sus datos personales: fecha de nacimiento, teléfono, voz, chaqueta, instrumento… Es obligatorio completarla.',
+      '<b>Revise bien los datos antes de guardar:</b> una vez guardada, la ficha queda bloqueada y solo la junta puede modificarla.',
+      '<b>Lea el aviso de privacidad</b> que aparece al entrar y decida si autoriza las fotos y vídeos.',
+      '<b>Consulte el próximo ensayo</b> en Inicio o en el Calendario y confirme ' + (tutor ? 'si asistirá ' + quien : 'su asistencia') + '.'
     ]) +
-    p('La sesión se queda abierta; solo tendrás que volver a entrar si pasas 90 días sin usarla. Si tienes cualquier problema, responde a este correo.') +
-    p('¡Nos vemos en el ensayo!<br><b>Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
+    p('La sesión se queda abierta; solo tendrá que volver a entrar si pasa 90 días sin usarla. Si tiene cualquier problema, puede responder a este correo.') +
+    p('¡Nos vemos en el ensayo!<br>Reciba un cordial saludo,<br><b>Agrupación Musical Cautivo - Toledo</b><br>#SuenaLaImperial');
   return { asunto: asunto, html: marcoCorreo_(cuerpo) };
 }
 

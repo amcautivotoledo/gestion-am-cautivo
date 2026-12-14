@@ -1045,7 +1045,7 @@ function vSolicitudes(){
  const TABS=[['curso','En estudio'],['Hueco','Pendientes de hueco'],['Aceptada','Aceptadas'],['Rechazada','Histórico de rechazadas']];
  const tab=TABS.some(t=>t[0]===S.solTab)?S.solTab:'curso',lista=de(tab);
  let h=`<div class="pan"><h3>Solicitudes de nueva incorporación</h3><p class="mut" style="font-size:14px;margin:4px 0 12px">Llegan del formulario de Google. <b>1</b> Comunica la solicitud a Dirección Musical y Presidencia y pulsa «Comunicado a Dirección» (al solicitante le llega un correo: está en estudio). <b>2</b> Cuando la Dirección le haya contactado, «Contactado y en valoración». <b>3</b> Decide: aceptar (se le da de alta y recibe la enhorabuena con las instrucciones), denegar por hueco en cuerda (queda en «Pendientes de hueco» para avisarle cuando haya plaza) o descartar (pasa al histórico). Antes de enviar cada correo puedes leerlo.</p>`;
- if(ed){h+='<div id="pushbox"></div>';setTimeout(pushBox,0)}
+ if(S.push){h+='<div id="pushbox"></div>';setTimeout(pushBox,0)} // avisos al teléfono: solo el cargo Secretario/RRSS
  h+=`<div class="frow" style="gap:8px;margin-bottom:14px">${TABS.map(([k,l])=>`<button class="btn sm" data-act="sol-tab" data-k="${k}" aria-pressed="${k===tab}">${esc(l)} (${de(k).length})</button>`).join('')}</div>`;
  if(!lista.length)return h+`<p class="mut">${{curso:'No hay solicitudes en estudio.',Hueco:'No hay nadie esperando hueco en su cuerda.',Aceptada:'Todavía no se ha aceptado ninguna solicitud.',Rechazada:'No hay solicitudes rechazadas.'}[tab]}</p></div>`;
  const COL={Pendiente:'var(--wa)',Comunicada:'#A9C4EB',Valoracion:'#A9C4EB',Hueco:'var(--wa)',Rechazada:'var(--ko)'};
@@ -1106,7 +1106,7 @@ function solAceptarForm(ref){const s0=solFila(ref);if(!s0)return;const x=s0.x,no
  <div class="w"><fieldset><legend>Tutor/a (si es menor)</legend><div class="f" style="margin:0"><div><label for="sa-tn">Nombre</label><input type="text" id="sa-tn" value="${esc(x.tutorNombre||'')}"></div><div><label for="sa-te">Correo</label><input type="email" id="sa-te" value="${esc(x.tutor||'')}"></div><div><label for="sa-tt">Teléfono</label><input type="tel" id="sa-tt" value="${esc(x.tutorTelefono||'')}"></div></div></fieldset></div>
  <div class="w"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="sa-bv"${x.email||x.tutor?' checked':''}> Enviar el correo de enhorabuena con las instrucciones para entrar en la app</label><p class="mut" style="font-size:13px;margin:4px 0 0">Le llega al correo para entrar y, si tiene tutor/a, también a él o ella. Hace de invitación. <a href="#" data-act="sol-bv-ver">Ver el correo</a></p><div id="sa-prev"></div></div>
  <div class="w acts"><button class="btn ok">Confirmar y dar de alta</button><button type="button" class="btn" data-act="close">Cancelar</button></div></form>`)}
-/* Avisos al móvil de solicitudes nuevas (notificaciones de la app). Solo Secretaría y gestores. */
+/* Avisos al móvil de solicitudes nuevas (notificaciones de la app). Solo quien tiene el cargo Secretario/RRSS (el servidor manda «push» solo a él). */
 const b64uBytes=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');s+='='.repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
 async function pushBox(){if(!$('#pushbox'))return;
  const caja=t=>`<div class="callout pbx"><span class="pbi" aria-hidden="true">🔔</span><div style="flex:1">${t}</div></div>`,pon=t=>{const el=$('#pushbox');if(el)el.innerHTML=caja(t)};
