@@ -1564,14 +1564,22 @@ function libroForm(tipo){
   const dups=LIBRO_SEC.flatMap(([k])=>secs[k].filter(x=>!x.ref&&x.opciones));
   $('#lb-dup').innerHTML=dups.length?`<fieldset><legend>Hay ${dups.length===1?'una obra':dups.length+' obras'} con varias partituras para esta voz: elige cuál va en el libro</legend>${dups.map(x=>`<div style="margin:8px 0 10px"><b>${esc(x.titulo)}</b>${x.opciones.map((p,i)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="lb-d-${esc(x.k)}" data-k="${esc(x.k)}" value="${esc(p.id)}"${x.files.length===1&&x.files[0].id===p.id?' checked':''}> ${esc(p.nombre||'Partitura '+(i+1))} <span class="mut" style="font-size:13px">· ${esc(p.voz)}${p.subida?' · subida '+esc(String(p.subida).slice(0,10)):''}</span> <button type="button" class="lnk" data-act="dl" data-id="${esc(p.id)}" style="font-size:13px">ver</button></label>`).join('')}<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0"><input type="radio" name="lb-d-${esc(x.k)}" data-k="${esc(x.k)}" value="todas"${x.files.length>1?' checked':''}> Las ${x.opciones.length}, una detrás de otra</label></div>`).join('')}</fieldset>`:'';const n=LIBRO_SEC.reduce((s,[k])=>s+secs[k].filter(x=>!x.ref).length,0),nf=LIBRO_SEC.reduce((s,[k])=>s+secs[k].filter(x=>!x.ref).reduce((t,x)=>t+x.files.length,0),0);$('#lb-res').innerHTML=`<p class="mut" style="margin:0;font-size:14px">${n?`${n} obra${n===1?'':'s'} (${nf} archivo${nf===1?'':'s'}): ${LIBRO_SEC.filter(([k])=>secs[k].some(x=>!x.ref)).map(([k])=>`${{himno:'Himno',ordinario:'Ordinarias',procesional:'Procesional',funebre:'Fúnebre',navidad:'Navidad',otras:'Otras'}[k]} ${secs[k].filter(x=>!x.ref).length}`).join(' · ')}`:'No hay partituras para esta voz con estas opciones.'}</p>`;$('#lb-go').disabled=!n};
  $('#librof').addEventListener('change',e=>{const t=e.target;if(t.dataset.k&&t.name.startsWith('lb-d-'))S.libroSel[t.dataset.k]=t.value;else if(t.id==='lb-v'||t.name==='lb-n')S.libroSel={};upd()});upd()}
+// Posición del escudo (en puntos) en la portada y en la contraportada
+const PORTADA_ESC={hE:330,xE:110},CONTRA_ESC={h:280};
+/* Fondo negro de la página CON el escudo ya pintado encima, como UNA sola imagen opaca (300 ppp).
+   Así el PDF no lleva transparencias: al imprimir, las impresoras «aplanan» las transparencias y el escudo salía dentro de un recuadro de otro negro. */
+function cargarImg(src){return new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=src})}
+async function lienzoFondo(img,caja){const A4=[841.89,595.28],k=300/72,c=document.createElement('canvas');c.width=Math.round(A4[0]*k);c.height=Math.round(A4[1]*k);
+ const x=c.getContext('2d');x.fillStyle='#0d0e10';x.fillRect(0,0,c.width,c.height);
+ if(img&&caja){const w=caja.h*img.naturalWidth/img.naturalHeight;x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(img,caja.x*k,(A4[1]-caja.y-caja.h)*k,w*k,caja.h*k)}
+ const bl=await new Promise((res,rej)=>c.toBlob(b=>b?res(b):rej(),'image/png'));return new Uint8Array(await bl.arrayBuffer())}
 // Portada del libro: fondo negro, escudo a la izquierda y el nombre a la derecha
-function portadaLibro(pc,{esc1,fT,fR,negro,blanco,plata,wa,navidad}){
+function portadaLibro(pc,{fondo,ar,fT,fR,blanco,plata,wa,navidad}){
  const A4=[841.89,595.28];
- pc.drawRectangle({x:0,y:0,width:A4[0],height:A4[1],color:negro});
+ pc.drawImage(fondo,{x:0,y:0,width:A4[0],height:A4[1]}); // fondo negro con el escudo ya pintado (ver lienzoFondo)
  const nom1=wa(S.cfg.nombre||'Agrupación Musical Cautivo'),nom2=wa(S.cfg.subtitulo||'Toledo');
  const partes=nom1.split(' '),l1=partes.slice(0,-1).join(' ')||nom1,l2=partes.length>1?partes[partes.length-1]:'';
- const hE=330,xE=110;if(esc1){const w=esc1.width*hE/esc1.height;pc.drawImage(esc1,{x:xE,y:(A4[1]-hE)/2,width:w,height:hE})}
- const xT=xE+(esc1?esc1.width*hE/esc1.height:0)+60,yC=A4[1]/2;
+ const {hE,xE}=PORTADA_ESC,xT=xE+ar*hE+60,yC=A4[1]/2;
  // «Cautivo», la línea y «Toledo», centrados respecto a «Agrupación Musical»
  const szT=Math.min(40,(A4[0]-xT-50)/Math.max(1,fT.widthOfTextAtSize(l1,1))),w1=fT.widthOfTextAtSize(l1,szT),xc=xT+w1/2;
  pc.drawText(l1,{x:xT,y:yC+30,size:szT,font:fT,color:blanco});
@@ -1579,18 +1587,19 @@ function portadaLibro(pc,{esc1,fT,fR,negro,blanco,plata,wa,navidad}){
  pc.drawRectangle({x:xc-40,y:yC-40,width:80,height:1.2,color:plata});
  pc.drawText(nom2,{x:xc-fR.widthOfTextAtSize(nom2,22)/2,y:yC-72,size:22,font:fR,color:plata});
  if(navidad)bolasNavidad(pc,A4,plata)}
-// Bolas navideñas y estrellas en silueta colgando de la esquina superior derecha
-function bolasNavidad(pg,[W,H],col){
+// Bolas navideñas y estrellas en silueta colgando de la esquina superior derecha (izq: en la izquierda, en espejo)
+function bolasNavidad(pg,[W,H],col,izq){
+ const X=dx=>izq?dx:W-dx;
  // [distancia al borde derecho, largo del hilo, radio]
- for(const [dx,l,r] of [[62,46,25],[118,104,31],[178,22,17],[226,70,21]]){const x=W-dx,ya=H-l,ra=Math.max(3,r*.17),hc=r*.32,wc=r*.6,yc=ya-2*ra+1.5;
+ for(const [dx,l,r] of [[62,46,25],[118,104,31],[178,22,17],[226,70,21]]){const x=X(dx),ya=H-l,ra=Math.max(3,r*.17),hc=r*.32,wc=r*.6,yc=ya-2*ra+1.5;
   pg.drawLine({start:{x,y:H},end:{x,y:ya},thickness:1,color:col});
   pg.drawEllipse({x,y:ya-ra,xScale:ra,yScale:ra,borderColor:col,borderWidth:1.4});
   pg.drawRectangle({x:x-wc/2,y:yc-hc,width:wc,height:hc,color:col});
   pg.drawEllipse({x,y:yc-hc-r+2,xScale:r,yScale:r,color:col})}
  // Estrellas: una colgada de su hilo y otras pequeñas sueltas
  const estrella=(x,y,R)=>{let d='';for(let i=0;i<10;i++){const rr=i%2?R*.42:R,an=-Math.PI/2+i*Math.PI/5;d+=(i?'L':'M')+(rr*Math.cos(an)).toFixed(2)+' '+(rr*Math.sin(an)).toFixed(2)}pg.drawSvgPath(d+'Z',{x,y,color:col})};
- const xs=W-272,ls=38,Rs=17;pg.drawLine({start:{x:xs,y:H},end:{x:xs,y:H-ls},thickness:1,color:col});estrella(xs,H-ls-Rs+1,Rs);
- for(const [dx,dy,R] of [[150,128,6],[36,108,7],[190,152,5],[300,96,4.5],[92,24,4]])estrella(W-dx,H-dy,R)}
+ const xs=X(272),ls=38,Rs=17;pg.drawLine({start:{x:xs,y:H},end:{x:xs,y:H-ls},thickness:1,color:col});estrella(xs,H-ls-Rs+1,Rs);
+ for(const [dx,dy,R] of [[150,128,6],[36,108,7],[190,152,5],[300,96,4.5],[92,24,4]])estrella(X(dx),H-dy,R)}
 async function generarLibro(f){
  const nav=S.libroTipo==='navidad',vEl=$('#lb-v'),voz=vEl.value,quien=(vEl.tagName==='SELECT'?vEl.selectedOptions[0]?.dataset.n:vEl.dataset.n)||'',ver=f.querySelector('[name=lb-n]:checked').value,dc=$('#lb-dc').checked;
  const secs=planLibro(voz,ver,{otra:$('#lb-otra').checked,otras:!!$('#lb-otras')?.checked,eleccion:S.libroSel,tipo:S.libroTipo}),btn=$('#lb-go'),res=$('#lb-res');btn.disabled=true;
@@ -1611,10 +1620,11 @@ async function generarLibro(f){
  const out=await PDFDocument.create(),A4=[841.89,595.28],negro=rgb(.051,.055,.063),blanco=rgb(.953,.957,.965),plata=rgb(.612,.639,.686);
  const fT=await out.embedFont(StandardFonts.TimesRomanBold),fR=await out.embedFont(StandardFonts.TimesRoman);
  const wa=t=>String(t||'').replace(/[‐-―]/g,'-').replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x20-\x7E\xA0-\xFF]/g,'');
- let esc1=null;try{esc1=await out.embedPng(new Uint8Array(await (await fetch('escudo.png')).arrayBuffer()))}catch{}
- const fondo=pg=>pg.drawRectangle({x:0,y:0,width:A4[0],height:A4[1],color:negro});
+ let escImg=null;try{escImg=await cargarImg('escudo.png')}catch{}
+ const ar=escImg?escImg.naturalWidth/escImg.naturalHeight:0;
  // Portada: escudo a la izquierda y el nombre a la derecha (en el de Navidad, con bolas navideñas)
- const pc=out.addPage(A4);portadaLibro(pc,{esc1,fT,fR,negro,blanco,plata,wa,navidad:nav});
+ const fPort=await out.embedPng(await lienzoFondo(escImg,{x:PORTADA_ESC.xE,y:(A4[1]-PORTADA_ESC.hE)/2,h:PORTADA_ESC.hE}));
+ const pc=out.addPage(A4);portadaLibro(pc,{fondo:fPort,ar,fT,fR,blanco,plata,wa,navidad:nav});
  if(dc)out.addPage(A4); // dorso de la portada en blanco
  // Las obras, en el orden de los repertorios
  for(const [k] of LIBRO_SEC)for(const it of secs[k]){if(it.ref||!it.pags)continue;for(const sx of it.src){
@@ -1622,10 +1632,11 @@ async function generarLibro(f){
    if(emb)for(const ep of emb){const pg=out.addPage(A4),m=14,sc=Math.min((A4[0]-2*m)/ep.width,(A4[1]-2*m)/ep.height);pg.drawPage(ep,{x:(A4[0]-ep.width*sc)/2,y:(A4[1]-ep.height*sc)/2,width:ep.width*sc,height:ep.height*sc})}
    else{const cp=await out.copyPages(sx.doc,sx.doc.getPageIndices());cp.forEach(pg=>{const {width:w,height:h}=pg.getSize();if(h>w)pg.setRotation(PDFLib.degrees(90));out.addPage(pg)})}}
   else{const im=sx.png?await out.embedPng(sx.img):await out.embedJpg(sx.img);const pg=out.addPage(A4),m=24,sc=Math.min((A4[0]-2*m)/im.width,(A4[1]-2*m)/im.height);pg.drawImage(im,{x:(A4[0]-im.width*sc)/2,y:(A4[1]-im.height*sc)/2,width:im.width*sc,height:im.height*sc})}}}
- // Contraportada: escudo centrado y #SuenaLaImperial
+ // Contraportada: escudo centrado y #SuenaLaImperial (en el de Navidad, con bolas y estrellas)
  if(dc&&out.getPageCount()%2===0)out.addPage(A4); // la contraportada cae en página par (detrás)
- const cc=out.addPage(A4);fondo(cc);
- if(esc1){const h=280,w=esc1.width*h/esc1.height;cc.drawImage(esc1,{x:(A4[0]-w)/2,y:A4[1]/2-110,width:w,height:h})}
+ const hC=CONTRA_ESC.h,fContra=await out.embedPng(await lienzoFondo(escImg,{x:(A4[0]-ar*hC)/2,y:A4[1]/2-110,h:hC}));
+ const cc=out.addPage(A4);cc.drawImage(fContra,{x:0,y:0,width:A4[0],height:A4[1]});
+ if(nav)bolasNavidad(cc,A4,plata,true); // en el de Navidad, también bolas y estrellas (en la esquina izquierda)
  const lema='#SuenaLaImperial',wl=fT.widthOfTextAtSize(lema,28);cc.drawText(lema,{x:(A4[0]-wl)/2,y:A4[1]/2-165,size:28,font:fT,color:blanco});
  out.setTitle(wa(`${nav?'Libro de Navidad':'Libro cofrade'} · ${voz}`));out.setAuthor(wa(S.cfg.nombre||'AM Cautivo'));
  const bytes=await out.save(),nom=`${nav?'Libro de Navidad':'Libro cofrade'} ${voz}${quien?' '+quien:''} ${ver==='con'?'con':'sin'} numero`.replace(/[^\p{L}\p{N} ._-]/gu,'').replace(/\s+/g,' ').trim()+'.pdf';
