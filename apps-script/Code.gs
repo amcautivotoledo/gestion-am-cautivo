@@ -860,9 +860,31 @@ function borrar_(n, pred) {
   }
 }
 
-function carpeta_() {
-  const it = DriveApp.getFoldersByName(CARPETA_PARTITURAS);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_PARTITURAS);
+function carpeta_() { return carpetaApp_(CARPETA_PARTITURAS); }
+
+/* Carpeta de la app por nombre. Dentro de «Copias de seguridad…/Archivos» hay subcarpetas con el
+   MISMO nombre (las copias): nunca se eligen si existe la de verdad. Antes se cogía «la primera que
+   encontrara Drive», y si era la de copias la copia nocturna se copiaba a sí misma cada noche. */
+function carpetaApp_(nombre) {
+  const it = DriveApp.getFoldersByName(nombre);
+  let primera = null;
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.isTrashed()) continue;
+    if (!dentroDeCopias_(f)) return f;
+    if (!primera) primera = f;
+  }
+  return primera || DriveApp.createFolder(nombre);
+}
+function dentroDeCopias_(carpeta) {
+  let nivel = [carpeta];
+  for (let i = 0; i < 6 && nivel.length; i++) {
+    const sig = [];
+    nivel.forEach(function (c) { const ps = c.getParents(); while (ps.hasNext()) { const p = ps.next(); if (p.getName() === CARPETA_COPIAS) sig.push(null); else sig.push(p); } });
+    if (sig.indexOf(null) >= 0) return true;
+    nivel = sig;
+  }
+  return false;
 }
 
 function txt_(v) { return v === undefined || v === null ? '' : String(v).trim().slice(0, 2000); }
@@ -1625,10 +1647,7 @@ function puedeArea_(yo, area) {
   return yo.gestor || AREA_CARGOS[area].indexOf(yo.cargo) >= 0;
 }
 
-function carpetaJunta_() {
-  const it = DriveApp.getFoldersByName(CARPETA_JUNTA);
-  return it.hasNext() ? it.next() : DriveApp.createFolder(CARPETA_JUNTA);
-}
+function carpetaJunta_() { return carpetaApp_(CARPETA_JUNTA); }
 
 function registros_() {
   asegurarHoja_('Registros');
@@ -2624,13 +2643,16 @@ function espejarArchivos_(limite) {
   let pendiente = false, n = 0;
   [carpeta_(), carpetaJunta_()].some(function (orig) {
     const dest = subcarpeta_(raiz, orig.getName()), hechos = {};
+    // Nunca copiar una carpeta de copias en sí misma (eso creaba miles de archivos repetidos)
+    if (dest.getId() === orig.getId() || dentroDeCopias_(orig)) return false;
     const ya = dest.getFiles();
     while (ya.hasNext()) { const d = String(ya.next().getDescription() || '').split('|')[0]; if (d) hechos[d] = 1; }
     const it = orig.getFiles();
     while (it.hasNext()) {
       if (Date.now() > limite) { pendiente = true; return true; }
       const f = it.next(), id = f.getId();
-      if (hechos[id] || f.isTrashed()) continue;
+      // Los archivos con descripción son copias (guardan el id del original): no se copian otra vez
+      if (hechos[id] || f.isTrashed() || f.getDescription()) continue;
       f.makeCopy(f.getName(), dest).setDescription(id);   // la descripción guarda el archivo original
       n++;
     }
@@ -2726,6 +2748,64 @@ function estadoCopias_() {
 }
 
 /* Para ejecutar a mano desde el editor. */
+/* ---------- Arreglo de las copias repetidas (16/12/2026) ----------
+   diagnosticoCarpetas(): solo mira (unos segundos). limpiarCopiasRepetidas(): manda a la papelera
+   (recuperable 30 días) las copias sobrantes; se relanza sola cada minuto hasta terminar y avisa por correo. */
+function diagnosticoCarpetas() {
+  const out = [];
+  const ruta = function (c) { const r = [c.getName()]; let x = c; for (let i = 0; i < 6; i++) { const ps = x.getParents(); if (!ps.hasNext()) break; x = ps.next(); r.unshift(x.getName()); } return r.join(' / '); };
+  const contar = function (c) { const it = c.getFiles(); let n = 0, d = 0; const t = Date.now(); while (it.hasNext() && Date.now() - t < 25000) { const f = it.next(); if (f.isTrashed()) continue; n++; if (n <= 300 && f.getDescription()) d++; } return n + (it.hasNext() ? '+ (sin terminar de contar)' : '') + ' archivos; de los 300 primeros, ' + d + ' son copias'; };
+  [CARPETA_PARTITURAS, CARPETA_JUNTA].forEach(function (nom) {
+    out.push('== ' + nom + ' · la app usa: ' + ruta(carpetaApp_(nom)) + ' (' + carpetaApp_(nom).getId() + ')');
+    const it = DriveApp.getFoldersByName(nom);
+    while (it.hasNext()) { const c = it.next(); out.push('  ' + ruta(c) + (c.isTrashed() ? ' [PAPELERA]' : '') + ' · ' + c.getId() + ' · ' + contar(c)); }
+  });
+  out.push('== Dónde están 8 partituras de la hoja');
+  filas_('Partituras').slice(0, 8).forEach(function (p) {
+    try { const f = DriveApp.getFileById(p.fileId), ps = f.getParents(); out.push('  ' + p.nombre + ' → ' + (ps.hasNext() ? ruta(ps.next()) : '(sin carpeta)')); } catch (e) { out.push('  ' + p.nombre + ' → NO SE ENCUENTRA'); }
+  });
+  Logger.log(out.join('\n'));
+}
+function limpiarCopiasRepetidas() {
+  const t0 = Date.now(), props = PropertiesService.getScriptProperties();
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'limpiarCopiasRepetidas') ScriptApp.deleteTrigger(t); });
+  const usados = {};
+  filas_('Partituras').forEach(function (p) { if (p.fileId) usados[p.fileId] = 1; });
+  filas_('Marchas').forEach(function (m) { if (m.guionId) usados[m.guionId] = 1; });
+  filas_('Registros').forEach(function (r) { if (r.fileId) usados[r.fileId] = 1; });
+  filas_('Contratos').forEach(function (c) { if (c.fileId) usados[c.fileId] = 1; });
+  let n = +(props.getProperty('lcr_n') || 0), fin = true;
+  [CARPETA_PARTITURAS, CARPETA_JUNTA].some(function (nom) {
+    const app = carpetaApp_(nom).getId(), it = DriveApp.getFoldersByName(nom);
+    while (it.hasNext()) {
+      const c = it.next(); if (c.isTrashed()) continue;
+      const esApp = c.getId() === app;
+      if (!esApp && !dentroDeCopias_(c)) continue;   // otra carpeta con ese nombre fuera de las copias: no se toca
+      const vistos = {}, fs = c.getFiles();
+      while (fs.hasNext()) {
+        if (Date.now() - t0 > 4.5 * 60000) { fin = false; return true; }
+        const f = fs.next(); if (f.isTrashed()) continue;
+        const d = String(f.getDescription() || '').split('|')[0];
+        if (!d) continue;                                  // los originales no tienen descripción
+        if (esApp) { if (!usados[f.getId()]) { f.setTrashed(true); n++; } }   // copia metida en la carpeta de la app
+        else if (vistos[d]) { f.setTrashed(true); n++; }   // copia repetida dentro de las copias
+        else vistos[d] = 1;
+      }
+    }
+    return false;
+  });
+  if (!fin) {
+    props.setProperty('lcr_n', String(n));
+    ScriptApp.newTrigger('limpiarCopiasRepetidas').timeBased().after(60 * 1000).create();
+    Logger.log('Llevo ' + n + ' archivos a la papelera. Sigo solo dentro de un minuto (no hace falta hacer nada).');
+    return;
+  }
+  props.deleteProperty('lcr_n');
+  const msg = 'Limpieza terminada: ' + n + ' copias repetidas enviadas a la papelera de Drive (se pueden recuperar durante 30 días).';
+  Logger.log(msg);
+  try { MailApp.sendEmail(propietario_(), 'Limpieza de copias repetidas · AM Cautivo', msg); } catch (e) {}
+}
+
 function copiaSeguridadAhora() { copiaSeguridad_(); Logger.log(JSON.stringify(estadoCopias_())); }
 function comprobarAhora() { Logger.log(JSON.stringify(comprobacion_(true))); }
 
