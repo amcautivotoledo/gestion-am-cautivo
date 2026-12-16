@@ -746,40 +746,25 @@ function altasSinBloqueo_(req) {
   const nombresYa = comps.map(function (c) { return normNombre_((c.nombre || '') + ' ' + (c.apellidos || '')); });
   const nuevos = [];
   const voz = VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo = CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente';
-  // Alta de una persona con sus datos (formulario nuevo): una sola fila, con o sin correo
-  if (Array.isArray(req.personas)) {
-    let motivo = '';
-    req.personas.forEach(function (p) {
-      const nombre = txt_(p && p.nombre).slice(0, 80), apellidos = txt_(p && p.apellidos).slice(0, 120);
-      let email = String((p && p.email) || '').trim().toLowerCase();
-      if (!nombre) { motivo = 'Falta el nombre'; return; }
-      if (email) {
-        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { motivo = 'El correo no es válido'; return; }
-        if (email === propietario_()) { motivo = 'Ese correo es el de la cuenta de la agrupación'; return; }
-        if (existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) { motivo = 'Ese correo ya está dado de alta'; return; }
-      }
-      const k = normNombre_(nombre + ' ' + apellidos);
-      if (!req.forzar && nombresYa.indexOf(k) >= 0) { motivo = 'Ya hay alguien dado de alta con ese nombre y apellidos'; return; }
-      if (!email) email = 'sin-correo-' + Utilities.getUuid().slice(0, 8);
-      nuevos.push(email); nombresYa.push(k);
-      upsert_('Componentes', ['email'], { email: email, nombre: nombre, apellidos: apellidos, voz: voz, cargo: cargo, tutor: tutorAlta, tutorNombre: tutorNombreAlta, alta: ahora_(), actualizado: ahora_() });
-    });
-    return { nuevos: nuevos, motivo: motivo };
-  }
-  (req.emails || []).forEach(function (raw) {
-    const email = String(raw).trim().toLowerCase();
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email === propietario_() || existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) return;
-    nuevos.push(email);
-    upsert_('Componentes', ['email'], { email: email, voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: CARGOS.indexOf(req.cargo) >= 0 ? req.cargo : 'Componente', tutor: tutorAlta, tutorNombre: tutorNombreAlta, alta: ahora_(), actualizado: ahora_() });
+  // Alta de una persona con sus datos: una sola fila, con o sin correo
+  if (!Array.isArray(req.personas)) throw new Error('La app está desactualizada: pulsa «Actualizar» y vuelve a probar');
+  let motivo = '';
+  req.personas.forEach(function (p) {
+    const nombre = txt_(p && p.nombre).slice(0, 80), apellidos = txt_(p && p.apellidos).slice(0, 120);
+    let email = String((p && p.email) || '').trim().toLowerCase();
+    if (!nombre) { motivo = 'Falta el nombre'; return; }
+    if (email) {
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { motivo = 'El correo no es válido'; return; }
+      if (email === propietario_()) { motivo = 'Ese correo es el de la cuenta de la agrupación'; return; }
+      if (existentes.indexOf(email) >= 0 || nuevos.indexOf(email) >= 0) { motivo = 'Ese correo ya está dado de alta'; return; }
+    }
+    const k = normNombre_(nombre + ' ' + apellidos);
+    if (!req.forzar && nombresYa.indexOf(k) >= 0) { motivo = 'Ya hay alguien dado de alta con ese nombre y apellidos'; return; }
+    if (!email) email = 'sin-correo-' + Utilities.getUuid().slice(0, 8);
+    nuevos.push(email); nombresYa.push(k);
+    upsert_('Componentes', ['email'], { email: email, nombre: nombre, apellidos: apellidos, voz: voz, cargo: cargo, tutor: tutorAlta, tutorNombre: tutorNombreAlta, alta: ahora_(), actualizado: ahora_() });
   });
-  (req.nombres || []).forEach(function (raw) {
-    const partes = String(raw).trim().split(/\s+/);
-    if (!partes[0]) return;
-    const id = 'sin-correo-' + Utilities.getUuid().slice(0, 8);
-    nuevos.push(id);
-    upsert_('Componentes', ['email'], { email: id, nombre: partes[0], apellidos: partes.slice(1).join(' '), voz: VOCES.indexOf(req.voz) >= 0 ? req.voz : '', cargo: 'Componente', tutor: tutorAlta, tutorNombre: tutorNombreAlta, alta: ahora_(), actualizado: ahora_() });
-  });
-  return nuevos;
+  return { nuevos: nuevos, motivo: motivo };
 }
 
 function baja_(req) {
@@ -2974,7 +2959,7 @@ function auditar_(usuario, accion, detalle) {
 function detalleAuditoria_(req, yo) {
   const a = req.action;
   if (a === 'guardarFicha') { const e = String(req.email || yo.email).toLowerCase(); return e === yo.email ? '' : 'ficha de ' + e; }
-  if (a === 'altas') return 'altas: ' + (req.emails || []).concat(req.nombres || []).join(', ');
+  if (a === 'altas') return 'altas: ' + (req.personas || []).map(function (p) { return ((p.nombre || '') + ' ' + (p.apellidos || '')).trim() + (p.email ? ' <' + p.email + '>' : ''); }).join(', ');
   if (a === 'gestores') return (req.quitar ? 'quita gestor ' : 'añade gestor ') + req.email;
   if (a === 'privacidad') return (String(req.email || yo.email).toLowerCase() !== yo.email ? 'por ' + req.email + ' · ' : '') + (req.aceptar ? 'acepta aviso ' + PRIV_VER : '') + (req.imagen ? ' · imagen: ' + req.imagen : '');
   if (a === 'archivo' || a === 'borrarEvento') return 'id ' + (req.id || '');
