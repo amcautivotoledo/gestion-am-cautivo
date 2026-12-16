@@ -2766,6 +2766,33 @@ function diagnosticoCarpetas() {
   });
   Logger.log(out.join('\n'));
 }
+/* Pone las carpetas en su sitio y lanza la limpieza:
+   1) si la carpeta de partituras de la app está dentro de las copias, la saca a «Mi unidad» (mismos
+      archivos y enlaces: mover no cambia nada para la app);
+   2) los documentos de la junta que no son copias (sin descripción) y están dentro de las copias pasan a
+      «Mi unidad / Documentos junta AM Cautivo».
+   Después empieza limpiarCopiasRepetidas. */
+function arreglarCarpetas() {
+  const raiz = DriveApp.getRootFolder(), out = [];
+  const part = carpetaApp_(CARPETA_PARTITURAS);
+  if (dentroDeCopias_(part)) { part.moveTo(raiz); out.push('Carpeta de partituras movida a «Mi unidad».'); }
+  else out.push('La carpeta de partituras ya estaba en su sitio.');
+  const junta = carpetaApp_(CARPETA_JUNTA);
+  let movidos = 0;
+  if (!dentroDeCopias_(junta)) {
+    const it = DriveApp.getFoldersByName(CARPETA_JUNTA);
+    while (it.hasNext()) {
+      const c = it.next();
+      if (c.isTrashed() || c.getId() === junta.getId() || !dentroDeCopias_(c)) continue;
+      const fs = c.getFiles();
+      while (fs.hasNext()) { const f = fs.next(); if (!f.isTrashed() && !f.getDescription()) { f.moveTo(junta); movidos++; } }
+    }
+  }
+  out.push(movidos + ' documento(s) de la junta movidos a «Mi unidad / ' + CARPETA_JUNTA + '».');
+  Logger.log(out.join('\n'));
+  limpiarCopiasRepetidas();
+}
+
 function limpiarCopiasRepetidas() {
   const t0 = Date.now(), props = PropertiesService.getScriptProperties();
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'limpiarCopiasRepetidas') ScriptApp.deleteTrigger(t); });
@@ -2796,10 +2823,21 @@ function limpiarCopiasRepetidas() {
   });
   if (!fin) {
     props.setProperty('lcr_n', String(n));
-    ScriptApp.newTrigger('limpiarCopiasRepetidas').timeBased().after(60 * 1000).create();
-    Logger.log('Llevo ' + n + ' archivos a la papelera. Sigo solo dentro de un minuto (no hace falta hacer nada).');
+    // Google da a las cuentas gratuitas 90 min al día de tareas automáticas (las comparte con el listado
+    // de ensayos): como mucho 8 tandas automáticas al día; si se llega, sigue mañana a las 10:00.
+    const hoy = hoyMadrid_(), veces = props.getProperty('lcr_dia') === hoy ? +(props.getProperty('lcr_veces') || 0) : 0;
+    props.setProperty('lcr_dia', hoy); props.setProperty('lcr_veces', String(veces + 1));
+    let espera = 60 * 1000, cuando = 'dentro de un minuto';
+    if (veces + 1 >= 8) {
+      const man = new Date(Date.now() + 864e5), h10 = Utilities.formatDate(man, 'Europe/Madrid', 'yyyy-MM-dd') + 'T10:00:00';
+      espera = Math.max(60 * 1000, Utilities.parseDate(h10, 'Europe/Madrid', "yyyy-MM-dd'T'HH:mm:ss").getTime() - Date.now());
+      cuando = 'mañana a las 10:00 (límite diario de Google)';
+    }
+    ScriptApp.newTrigger('limpiarCopiasRepetidas').timeBased().after(espera).create();
+    Logger.log('Llevo ' + n + ' archivos a la papelera. Sigo solo ' + cuando + ' (no hace falta hacer nada).');
     return;
   }
+  props.deleteProperty('lcr_dia'); props.deleteProperty('lcr_veces');
   props.deleteProperty('lcr_n');
   const msg = 'Limpieza terminada: ' + n + ' copias repetidas enviadas a la papelera de Drive (se pueden recuperar durante 30 días).';
   Logger.log(msg);
