@@ -2639,22 +2639,31 @@ function limpiarCopias_(dest) {
 
 /* Copia los archivos nuevos (partituras, guiones y documentos de la junta) a la carpeta de copias. */
 function espejarArchivos_(limite) {
+  // Copia de los archivos que USA la app (los que aparecen en las pestañas), no de todo lo que haya en
+  // las carpetas: así no recorre miles de archivos sueltos cada noche y nunca copia copias.
   const props = PropertiesService.getScriptProperties(), raiz = subcarpeta_(carpetaCopias_(), 'Archivos');
+  const ids = function (hoja, campo) { try { return filas_(hoja).map(function (r) { return r[campo]; }).filter(Boolean); } catch (e) { return []; } };
+  const grupos = [
+    [carpeta_(), ids('Partituras', 'fileId').concat(ids('Marchas', 'guionId'))],
+    [carpetaJunta_(), ids('Registros', 'fileId').concat(ids('Contratos', 'fileId'))]
+  ];
   let pendiente = false, n = 0;
-  [carpeta_(), carpetaJunta_()].some(function (orig) {
-    const dest = subcarpeta_(raiz, orig.getName()), hechos = {};
-    // Nunca copiar una carpeta de copias en sí misma (eso creaba miles de archivos repetidos)
+  grupos.some(function (g) {
+    const orig = g[0], dest = subcarpeta_(raiz, orig.getName()), hechos = {};
     if (dest.getId() === orig.getId() || dentroDeCopias_(orig)) return false;
     const ya = dest.getFiles();
     while (ya.hasNext()) { const d = String(ya.next().getDescription() || '').split('|')[0]; if (d) hechos[d] = 1; }
-    const it = orig.getFiles();
-    while (it.hasNext()) {
+    for (let k = 0; k < g[1].length; k++) {
+      const id = g[1][k];
+      if (hechos[id]) continue;
       if (Date.now() > limite) { pendiente = true; return true; }
-      const f = it.next(), id = f.getId();
-      // Los archivos con descripción son copias (guardan el id del original): no se copian otra vez
-      if (hechos[id] || f.isTrashed() || f.getDescription()) continue;
-      f.makeCopy(f.getName(), dest).setDescription(id);   // la descripción guarda el archivo original
-      n++;
+      hechos[id] = 1;
+      try {
+        const f = DriveApp.getFileById(id);
+        if (f.isTrashed()) continue;
+        f.makeCopy(f.getName(), dest).setDescription(id);   // la descripción guarda el archivo original
+        n++;
+      } catch (e) {}
     }
     return false;
   });
