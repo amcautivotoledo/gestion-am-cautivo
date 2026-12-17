@@ -111,6 +111,7 @@ function doPost(e) {
     const req = JSON.parse(e.postData.contents || '{}');
     if (req.action === 'pedirCodigo') return json_({ ok: true, data: pedirCodigo_(req) });
     if (req.action === 'verificarCodigo') return json_({ ok: true, data: verificarCodigo_(req) });
+    if (req.action === 'avisoPush') return json_({ ok: true, data: avisoPush_(req) });
     const email = String(req.token || '').indexOf('amc_') === 0 ? verificarSesion_(req.token) : verificar_(req.token);
     MEMO_ = {};   // lecturas repetidas de la misma pestaña en esta petición: se leen una sola vez
     let yo = quienSoy_(email);
@@ -304,7 +305,7 @@ function cargar_(req, yo) {
     registros: yo.ver ? registros_() : [],
     contratos: contratosPara_(yo),
     solicitudes: yo.ver && !accesoCompleto_(yo) ? { hoja: '', cabecera: [], filas: [], restringido: true } : yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
-    push: (function () { try { return esSecretario_(yo) ? { pub: clavePush_().pub, mios: misPush_(yo.email) } : null; } catch (e) { return null; } })(),
+    push: (function () { try { return { pub: clavePush_().pub, mios: misPush_(yo.email), secretario: esSecretario_(yo), activados: yo.gestor ? conAvisos_() : undefined }; } catch (e) { return null; } })(),
     hoja: yo.gestor ? SpreadsheetApp.getActive().getUrl() : '',
     copias: yo.gestor ? estadoCopias_() : null,
     listados: yo.gestor || yo.dirMusical ? estadoListados_() : null
@@ -611,6 +612,7 @@ function borrarEvento_(req) {
   try { borrar_('Formaciones', function (r) { return r.id === 'ev_' + req.id || r.evento === req.id; }); } catch (e) {}
   const props = PropertiesService.getScriptProperties();
   ['listado_', 'plz_'].forEach(function (k) { props.deleteProperty(k + req.id); });
+  ['m', 'h'].concat(cfgRecordatorios_().dias.map(function (d) { return 'd' + d; })).forEach(function (x) { props.deleteProperty('rec_' + req.id + '_' + x); });
   return true;
 }
 
@@ -780,7 +782,10 @@ function baja_(req) {
 }
 
 function guardarConfig_(req) {
-  ['nombre', 'subtitulo'].forEach(function (k) { upsert_('Config', ['clave'], { clave: k, valor: txt_(req.cfg && req.cfg[k]) }); });
+  const c = req.cfg || {};
+  ['nombre', 'subtitulo', 'rec_on', 'rec_ens_hora', 'rec_ens_antes', 'rec_act_dias'].forEach(function (k) {
+    if (Object.prototype.hasOwnProperty.call(c, k)) upsert_('Config', ['clave'], { clave: k, valor: txt_(c[k]) });
+  });
   return true;
 }
 
@@ -917,12 +922,85 @@ function ordenVoz_(v) { const i = VOCES.indexOf(v); return i < 0 ? 999 : i; }
 function enviarListadosPendientes() {
   PropertiesService.getScriptProperties().setProperty('latido', ahoraISO_());
   try { listadosPendientes_(); } catch (err) { Logger.log('Listados: ' + err); try { anotarError_('listados', String(err)); } catch (e2) {} }
+  try { recordatoriosRespuesta_(); } catch (err) { Logger.log('Recordatorios: ' + err); try { anotarError_('recordatorios', String(err)); } catch (e2) {} }
   try { limpiezaDiaria_(); } catch (err) {}
   try { tareasNocturnas_(); } catch (err) { Logger.log('Tareas nocturnas: ' + err); }
   try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
   try { avisosRRSS_(); } catch (err) { Logger.log('Avisos de RRSS: ' + err); }
   try { avisosPlazo_(); } catch (err) { Logger.log('Avisos de plazo: ' + err); }
   try { avisosSolicitudes_(); } catch (err) { Logger.log('Avisos de solicitudes: ' + err); }
+}
+
+/* ---------- Recordatorios de responder (aviso al móvil, solo a quien lo tenga activado) ----------
+   Ajustes → «Recordatorios para responder» (Config): rec_on ('0' = apagados), rec_ens_hora (aviso de la mañana del
+   ensayo, por defecto 10:00), rec_ens_antes (minutos antes del cierre de respuestas del ensayo, por defecto 60),
+   rec_act_dias (días antes del fin del plazo de la actuación, o de la actuación si no tiene plazo; por defecto «7,1»).
+   Cada aviso va una sola vez y solo a quien (o a cuyo tutor) aún no ha respondido. Si un aviso se pasó porque ya
+   tocaba el siguiente, se salta. No se avisa de convocatorias creadas hace menos de 2 horas. */
+function cfgRecordatorios_() {
+  const cfg = {};
+  filas_('Config').forEach(function (r) { cfg[r.clave] = r.valor; });
+  const hora = /^\d{2}:\d{2}$/.test(cfg.rec_ens_hora || '') ? cfg.rec_ens_hora : '10:00';
+  const antes = Math.max(0, Math.min(600, Math.round(Number(cfg.rec_ens_antes === undefined || cfg.rec_ens_antes === '' ? 60 : cfg.rec_ens_antes)) || 0));
+  const dias = String(cfg.rec_act_dias === undefined ? '7,1' : cfg.rec_act_dias).split(/[^\d]+/).map(Number).filter(function (d) { return d >= 1 && d <= 60; });
+  return { on: cfg.rec_on !== '0', hora: hora, antes: antes, dias: dias.filter(function (d, i) { return dias.indexOf(d) === i; }).sort(function (a, b) { return b - a; }) };
+}
+function recordatoriosRespuesta_() {
+  const c = cfgRecordatorios_();
+  if (!c.on || !suscripcionesPush_().length) return;
+  const ahora = Date.now(), hoy = hoyMadrid_(), props = PropertiesService.getScriptProperties();
+  const t = function (fechaHora) { return Utilities.parseDate(fechaHora, 'Europe/Madrid', 'yyyy-MM-dd HH:mm').getTime(); };
+  const menos = function (fecha, d) { return Utilities.formatDate(new Date(t(fecha + ' 12:00') - d * 864e5), 'Europe/Madrid', 'yyyy-MM-dd'); };
+  filas_('Eventos').forEach(function (e) {
+    if (!e.id || e.anulado || e.cerrada || !/^\d{4}-\d{2}-\d{2}$/.test(e.fecha || '') || e.fecha < hoy) return;
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.creado || '') && ahora - t(e.creado) < 2 * 3600e3) return;
+    let fin, momentos;   // fin: hasta cuándo se puede responder; momentos: [clave, cuándo]
+    if (e.tipo === 'ensayo') {
+      fin = inicioEvento_(e).getTime() - PLAZO_MIN * 60000;
+      momentos = [['m', t(e.fecha + ' ' + c.hora)], ['h', fin - c.antes * 60000]].filter(function (x) { return x[1] < fin; });
+      if (momentos.length === 2 && momentos[0][1] >= momentos[1][1]) momentos.shift();
+    } else if (e.tipo === 'actuacion') {
+      fin = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.plazo || '') ? t(e.plazo) : inicioEvento_(e).getTime();
+      const fFin = Utilities.formatDate(new Date(fin), 'Europe/Madrid', 'yyyy-MM-dd');
+      momentos = c.dias.map(function (d) { return ['d' + d, t(menos(fFin, d) + ' 10:00')]; }).filter(function (x) { return x[1] < fin; });
+    } else return;
+    // Un aviso cuya hora ya había pasado cuando se creó la convocatoria no se manda (se espera al siguiente)
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.creado || '')) { const cr = t(e.creado); momentos = momentos.filter(function (x) { return x[1] > cr; }); }
+    if (ahora >= fin || !momentos.length) return;
+    const firma = e.fecha + ' ' + (e.hora || '') + ' ' + (e.plazo || '');
+    for (let i = momentos.length - 1; i >= 0; i--) {   // el más reciente que ya toca
+      if (ahora < momentos[i][1]) continue;
+      const k = 'rec_' + e.id + '_' + momentos[i][0];
+      if (props.getProperty(k) === firma) return;
+      for (let j = 0; j <= i; j++) props.setProperty('rec_' + e.id + '_' + momentos[j][0], firma);   // los anteriores ya no se mandan
+      avisarSinResponder_(e, fin);
+      return;
+    }
+  });
+}
+function avisarSinResponder_(e, fin) {
+  const resp = {};
+  filas_('Respuestas').forEach(function (r) { if (r.eventoId === e.id) resp[r.email] = 1; });
+  const voces = e.voces ? e.voces.split('|') : [];
+  const quien = {};   // correo que recibe → [{ nombre, propio }]
+  componentes_().forEach(function (c) {
+    if (resp[c.email] || (voces.length && voces.indexOf(c.voz) < 0)) return;
+    const n = (c.nombre || '').trim() || 'tu hijo/a';
+    if (correoValido_(c.email) && c.email.indexOf('sin-correo-') !== 0) (quien[c.email] = quien[c.email] || []).push({ n: n, propio: true });
+    tutoresDe_(c).forEach(function (tt) { if (tt !== c.email) (quien[tt] = quien[tt] || []).push({ n: n, propio: false }); });
+  });
+  const correos = Object.keys(quien);
+  if (!correos.length) return 0;
+  const ens = e.tipo === 'ensayo', hasta = Utilities.formatDate(new Date(fin), 'Europe/Madrid', ens ? 'HH:mm' : 'd/M HH:mm');
+  const cuando = ens ? (e.fecha === hoyMadrid_() ? 'hoy' : fechaLarga_(e).split(',')[0]) + (e.hora ? ' a las ' + e.hora : '') : fechaLarga_(e).replace(/ de \d{4}$/, '') + (e.hora ? ' a las ' + e.hora : '');
+  const titulo = (ens ? 'Ensayo ' : '') + (ens ? cuando : (e.titulo || 'Actuación') + ' · ' + cuando);
+  const n = enviarPush_(correos, function (m) {
+    const l = quien[m] || [], propio = l.some(function (x) { return x.propio; }), otros = l.filter(function (x) { return !x.propio; }).map(function (x) { return x.n; });
+    const falta = propio && !otros.length ? 'Aún no has respondido si vas a ir.' : propio ? 'Aún no habéis respondido tú y ' + otros.join(', ') + '.' : 'Falta responder por ' + otros.join(', ') + '.';
+    return { t: titulo, b: falta + ' Puedes responder hasta ' + (ens ? 'las ' : 'el ') + hasta + '. Toca para responder.', u: './#inicio' };
+  });
+  Logger.log('Recordatorio ' + e.id + ': ' + correos.length + ' personas sin responder, ' + n + ' avisos enviados');
+  return n;
 }
 
 const LISTADO_INTENTOS = 3;    // si falla el envío, se reintenta en las siguientes pasadas
@@ -1219,7 +1297,10 @@ function limpiezaDiaria_() {
   try { asegurarNuevas_(); asegurarHoja_('Auditoria'); } catch (e) {}
   try { conservacion_(); } catch (e) { try { anotarError_('conservacion', String(e)); } catch (e2) {} }
   try { guionesPrivados_(); } catch (e) {}
+  let evVivos = null;   // recordatorios: se borran las marcas de eventos pasados hace más de 30 días o borrados
+  try { const tope = Utilities.formatDate(new Date(ahora - 30 * 864e5), 'Europe/Madrid', 'yyyy-MM-dd'), v = {}; filas_('Eventos').forEach(function (e) { if (e.fecha >= tope) v[e.id] = 1; }); evVivos = v; } catch (e) {}
   Object.keys(todas).forEach(function (k) {
+    if (evVivos && k.indexOf('rec_') === 0 && !evVivos[k.slice(4).replace(/_[^_]+$/, '')]) { try { props.deleteProperty(k); } catch (e) {} }
     try {
       if (k.indexOf('ses_') === 0 && JSON.parse(todas[k]).x < ahora) props.deleteProperty(k);
       if (k.indexOf('listado_') === 0 && todas[k] !== 'error' && Date.parse(todas[k]) < ahora - 120 * 864e5) props.deleteProperty(k);
@@ -2127,8 +2208,9 @@ function aceptarSolicitud_(req, yo) {
   }
 }
 
-/* Suscripciones de avisos: propiedad «push_<hash del endpoint>» = { e: correo, ep: endpoint, f: fecha }.
-   Solo puede activarlas quien tiene el cargo Secretario/RRSS. */
+/* Suscripciones de avisos: propiedad «push_<hash del endpoint>» = { e: correo, ep: endpoint, f: fecha, m: último aviso }.
+   Las puede activar cualquiera en su móvil (recordatorios de responder); las de solicitudes solo van al Secretario/RRSS.
+   El aviso viaja SIN contenido: el móvil pregunta después el texto con «avisoPush» (ver sw.js). */
 function suscripcionesPush_() {
   const props = PropertiesService.getScriptProperties().getProperties(), out = [];
   Object.keys(props).forEach(function (k) {
@@ -2139,7 +2221,6 @@ function suscripcionesPush_() {
 }
 
 function guardarPush_(req, yo) {
-  if (!esSecretario_(yo)) throw new Error('Los avisos de solicitudes son solo para quien tiene el cargo de Secretario/RRSS');
   const ep = String((req.sub && req.sub.endpoint) || req.endpoint || '');
   if (!/^https:\/\/[^\s]{10,900}$/.test(ep)) throw new Error('Este navegador no ha dado una dirección de avisos válida');
   const props = PropertiesService.getScriptProperties(), k = 'push_' + hash_(ep);
@@ -2149,14 +2230,29 @@ function guardarPush_(req, yo) {
 }
 
 function misPush_(email) { return suscripcionesPush_().filter(function (s) { return s.e === email; }).length; }
+function conAvisos_() { const v = {}; suscripcionesPush_().forEach(function (s) { v[s.e] = 1; }); return Object.keys(v).length; }
+
+/* El móvil, al recibir un aviso, pide aquí su texto con la dirección de su suscripción (no hace falta sesión:
+   esa dirección solo la conocen el móvil y el servidor). Devuelve el último aviso de los 3 últimos días. */
+function avisoPush_(req) {
+  const ep = String(req.ep || '');
+  if (!/^https:\/\/[^\s]{10,900}$/.test(ep)) return null;
+  let s = null;
+  try { s = JSON.parse(PropertiesService.getScriptProperties().getProperty('push_' + hash_(ep)) || 'null'); } catch (e) {}
+  if (!s || !s.m || Date.now() - (s.m.x || 0) > 3 * 864e5) return null;
+  return { t: s.m.t, b: s.m.b, u: s.m.u };
+}
 
 /* Manda un aviso (sin contenido) a cada móvil suscrito de esas personas. Devuelve cuántos llegaron
    al servicio de avisos. Las suscripciones caducadas (404/410) se borran solas. */
-function enviarPush_(emails) {
+function enviarPush_(emails, msg) {
   const props = PropertiesService.getScriptProperties();
   let ok = 0;
   suscripcionesPush_().forEach(function (s) {
     if (emails.indexOf(s.e) < 0) return;
+    // Texto del aviso: uno común o uno por persona (msg en función del correo)
+    const m = typeof msg === 'function' ? msg(s.e) : msg;
+    if (m) { try { const k = s.k; delete s.k; s.m = { t: m.t, b: m.b, u: m.u || './', x: Date.now() }; props.setProperty(k, JSON.stringify(s)); s.k = k; } catch (e) {} }
     try {
       const r = UrlFetchApp.fetch(s.ep, { method: 'post', headers: { TTL: '172800', Urgency: 'high', Authorization: vapidAuth_(s.ep) }, payload: '', muteHttpExceptions: true });
       const c = r.getResponseCode();
@@ -2185,7 +2281,8 @@ function avisosSolicitudes_() {
   if (nuevas <= 0) return;
   props.setProperty('sol_n', String(n));
   let llegados = 0;
-  for (let i = 0; i < Math.min(nuevas, 10); i++) llegados += enviarPush_(avisadosSolicitudes_());
+  const msgSol = { t: nuevas === 1 ? 'Nueva solicitud de incorporación' : nuevas + ' solicitudes nuevas de incorporación', b: 'Alguien ha rellenado el formulario para entrar en la agrupación. Toca para revisarla en Secretaría.', u: './#junta/secretaria/solicitudes' };
+  for (let i = 0; i < Math.min(nuevas, 10); i++) llegados += enviarPush_(avisadosSolicitudes_(), msgSol);
   if (llegados) return;
   const dest = [];
   filas_('Componentes').forEach(function (c) { if (c.cargo === 'Secretario/RRSS') [c.email, c.emailContacto].forEach(function (m) { if (correoValido_(m) && m.indexOf('sin-correo-') !== 0 && dest.indexOf(m) < 0) dest.push(m); }); });
@@ -2199,8 +2296,7 @@ function avisosSolicitudes_() {
 
 /* Prueba: un aviso a los móviles de quien lo pide. */
 function probarPush_(req, yo) {
-  if (!esSecretario_(yo)) throw new Error('Los avisos de solicitudes son solo para quien tiene el cargo de Secretario/RRSS');
-  return { llegados: enviarPush_([yo.email]), mios: misPush_(yo.email) };
+  return { llegados: enviarPush_([yo.email], { t: 'Aviso de prueba', b: 'Los avisos de AM Cautivo funcionan en este móvil.', u: './#mi-ficha' }), mios: misPush_(yo.email) };
 }
 
 /* ---------- Correos al solicitante ---------- */

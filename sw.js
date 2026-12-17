@@ -2,7 +2,7 @@
 // abrirla rápido. Siempre intenta descargar la versión más reciente de la
 // web; solo usa la copia guardada si no hay conexión. Los datos (servidor de
 // Google) nunca se guardan aquí.
-const CACHE = 'amc-v4';
+const CACHE = 'amc-v5';
 const BASICOS = ['./', 'index.html', 'escudo.png', 'manifest.webmanifest', 'iconos/icono-192.png', 'iconos/escudo-cargo.png'];
 
 self.addEventListener('install', e => {
@@ -25,17 +25,28 @@ self.addEventListener('fetch', e => {
   );
 });
 
-// Avisos («push»): llegan sin contenido (por privacidad), así que el texto es fijo.
-// Hoy solo los manda el servidor cuando entra una solicitud nueva de incorporación.
+// Avisos («push»): llegan SIN contenido (por privacidad). Al recibir uno, el móvil pregunta al servidor el texto
+// con la dirección de su suscripción (acción «avisoPush»). Si no puede, enseña un aviso genérico.
+async function apiURL() {
+  try { const t = await (await fetch('config.js', { cache: 'no-cache' })).text(); return (t.match(/API_URL:\s*'([^']+)'/) || [])[1] || ''; } catch (e) { return ''; }
+}
+async function textoAviso() {
+  try {
+    const sub = await self.registration.pushManager.getSubscription(), url = await apiURL();
+    if (!sub || !url) return null;
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'avisoPush', ep: sub.endpoint }) });
+    const j = await r.json();
+    return j && j.ok && j.data ? j.data : null;
+  } catch (e) { return null; }
+}
 self.addEventListener('push', e => {
-  let d = {};
-  try { d = e.data ? e.data.json() : {}; } catch (er) {}
-  e.waitUntil(self.registration.showNotification(d.title || 'Nueva solicitud de incorporación', {
-    body: d.body || 'Alguien ha rellenado el formulario para entrar en la agrupación. Toca para revisarla en Secretaría.',
+  e.waitUntil(textoAviso().then(d => self.registration.showNotification((d && d.t) || 'AM Cautivo', {
+    body: (d && d.b) || 'Tienes un aviso nuevo. Toca para abrir la app.',
     icon: 'iconos/icono-192.png',
-    tag: 'sol-' + Date.now(),
-    data: { url: d.url || './#junta/secretaria/solicitudes' }
-  }));
+    badge: 'iconos/icono-192.png',
+    tag: 'amc-' + Date.now(),
+    data: { url: (d && d.u) || './' }
+  })));
 });
 
 self.addEventListener('notificationclick', e => {
