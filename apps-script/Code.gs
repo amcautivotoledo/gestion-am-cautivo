@@ -584,13 +584,16 @@ function avisosPlazo_() {
 function guardarEvento_(req) {
   asegurarNuevas_();
   const lista = Array.isArray(req.eventos) ? req.eventos : [req.evento];
+  const antes = {};
+  filas_('Eventos').forEach(function (x) { antes[x.id] = x; });
   return lista.slice(0, 60).map(function (e) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.fecha || '')) throw new Error('Fecha no válida');
+    const prev = e.id ? antes[e.id] : null;
     const fila = {
       id: e.id || Utilities.getUuid().slice(0, 13), tipo: e.tipo === 'actuacion' ? 'actuacion' : 'ensayo',
       titulo: txt_(e.titulo), fecha: e.fecha, hora: txt_(e.hora), horaFin: txt_(e.horaFin), lugar: txt_(e.lugar),
       uniformidad: txt_(e.uniformidad), notas: txt_(e.notas),
-      voces: (e.voces || []).filter(function (v) { return VOCES.indexOf(v) >= 0; }).join('|'), creado: e.creado || ahora_(),
+      voces: (e.voces || []).filter(function (v) { return VOCES.indexOf(v) >= 0; }).join('|'), creado: (prev && prev.creado) || e.creado || ahora_(),
       ofrece: e.tipo === 'actuacion' ? ofrece_({ tipo: 'actuacion', ofrece: e.ofrece }) : '',
       plazo: e.tipo === 'actuacion' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.plazo || '') ? e.plazo : ''
     };
@@ -598,6 +601,11 @@ function guardarEvento_(req) {
     // (si no, la actuación quedaría bloqueada y no se podría quitar la anulación).
     if (fila.tipo === 'actuacion') fila.anulado = '';
     upsert_('Eventos', ['id'], fila);
+    // Avisos al móvil: actuación nueva y cambio de día u hora de un ensayo (ver avisosCambios_)
+    try {
+      if (fila.tipo === 'actuacion' && (!prev || prev.tipo !== 'actuacion')) colaCambio_('act', fila.id, '');
+      else if (fila.tipo === 'ensayo' && prev && prev.tipo === 'ensayo' && !prev.anulado && (prev.fecha !== fila.fecha || (prev.hora || '') !== fila.hora)) colaCambio_('hora', fila.id, prev.fecha + ' ' + (prev.hora || ''));
+    } catch (err) { Logger.log('Aviso de cambio: ' + err); }
     return fila.id;
   });
 }
@@ -625,6 +633,7 @@ function anularEvento_(req) {
   if (ev.tipo !== 'ensayo') throw new Error('Solo se pueden anular ensayos');
   const anulado = req.anular ? ahora_() : '';
   upsert_('Eventos', ['id'], { id: ev.id, anulado: anulado });
+  if (anulado && !ev.anulado) { try { colaCambio_('anul', ev.id, ev.fecha + ' ' + (ev.hora || '')); } catch (err) { Logger.log('Aviso de anulación: ' + err); } }
   return { anulado: anulado };
 }
 
@@ -783,7 +792,7 @@ function baja_(req) {
 
 function guardarConfig_(req) {
   const c = req.cfg || {};
-  ['nombre', 'subtitulo', 'rec_on', 'rec_ens_hora', 'rec_ens_antes', 'rec_act_dias'].forEach(function (k) {
+  ['nombre', 'subtitulo', 'rec_on', 'rec_ens_hora', 'rec_ens_antes', 'rec_act_dias', 'av_cambios'].forEach(function (k) {
     if (Object.prototype.hasOwnProperty.call(c, k)) upsert_('Config', ['clave'], { clave: k, valor: txt_(c[k]) });
   });
   return true;
@@ -923,6 +932,7 @@ function enviarListadosPendientes() {
   PropertiesService.getScriptProperties().setProperty('latido', ahoraISO_());
   try { listadosPendientes_(); } catch (err) { Logger.log('Listados: ' + err); try { anotarError_('listados', String(err)); } catch (e2) {} }
   try { recordatoriosRespuesta_(); } catch (err) { Logger.log('Recordatorios: ' + err); try { anotarError_('recordatorios', String(err)); } catch (e2) {} }
+  try { avisosCambios_(); } catch (err) { Logger.log('Avisos de cambios: ' + err); try { anotarError_('avisosCambios', String(err)); } catch (e2) {} }
   try { limpiezaDiaria_(); } catch (err) {}
   try { tareasNocturnas_(); } catch (err) { Logger.log('Tareas nocturnas: ' + err); }
   try { procesarColaInv_(); } catch (err) { Logger.log('Cola de invitaciones: ' + err); }
@@ -1001,6 +1011,59 @@ function avisarSinResponder_(e, fin) {
   });
   Logger.log('Recordatorio ' + e.id + ': ' + correos.length + ' personas sin responder, ' + n + ' avisos enviados');
   return n;
+}
+
+/* ---------- Avisos de cambios (aviso al móvil a todos los convocados, lo tengan activado) ----------
+   SOLO tres casos (decisión del usuario, 17/12/2026): actuación nueva, cambio de día u hora de un ensayo y ensayo
+   anulado. Se apuntan en la cola «av_cola» al guardar y los manda el activador (como mucho 5 min después), para
+   que guardar no tarde. Si en ese rato se vuelve a cambiar, va un solo aviso con lo último. Ajustes: av_cambios. */
+function colaCambio_(k, id, antes) {
+  const props = PropertiesService.getScriptProperties();
+  let cola = [];
+  try { cola = JSON.parse(props.getProperty('av_cola') || '[]'); } catch (e) {}
+  const ya = cola.filter(function (x) { return x.k === k && x.id === id; })[0];
+  if (ya) return;   // ya estaba en cola: se conserva la hora de antes del primer cambio
+  if (k === 'anul') cola = cola.filter(function (x) { return !(x.id === id && x.k === 'hora'); });   // si se anula, no avisar del cambio de hora
+  cola.push({ k: k, id: id, a: antes, f: Date.now() });
+  props.setProperty('av_cola', JSON.stringify(cola.slice(-40)));
+}
+function avisosCambios_() {
+  const props = PropertiesService.getScriptProperties();
+  let cola = [];
+  try { cola = JSON.parse(props.getProperty('av_cola') || '[]'); } catch (e) {}
+  if (!cola.length) return;
+  props.deleteProperty('av_cola');
+  const cfg = {};
+  filas_('Config').forEach(function (r) { cfg[r.clave] = r.valor; });
+  if (cfg.av_cambios === '0' || !suscripcionesPush_().length) return;
+  const evs = {}, hoy = hoyMadrid_();
+  filas_('Eventos').forEach(function (e) { evs[e.id] = e; });
+  cola.forEach(function (x) {
+    if (Date.now() - x.f > 2 * 864e5) return;
+    const e = evs[x.id];
+    if (!e || e.fecha < hoy) return;
+    const dia = fechaLarga_(e).replace(/ de \d{4}$/, ''), hora = e.hora ? ' a las ' + e.hora : '';
+    let m;
+    if (x.k === 'act') {
+      if (e.tipo !== 'actuacion' || e.anulado) return;
+      const plazo = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(e.plazo || '') ? ' Puedes responder hasta el ' + Utilities.formatDate(Utilities.parseDate(e.plazo, 'Europe/Madrid', 'yyyy-MM-dd HH:mm'), 'Europe/Madrid', 'd/M') + ' a las ' + e.plazo.slice(11) + '.' : '';
+      m = { t: 'Nueva actuación: ' + (e.titulo || 'Actuación'), b: dia.charAt(0).toUpperCase() + dia.slice(1) + hora + (e.lugar ? ' · ' + e.lugar : '') + '. Entra en la app y responde si vas a ir.' + plazo, u: './#inicio' };
+    } else if (x.k === 'hora') {
+      if (e.tipo !== 'ensayo' || e.anulado || (e.fecha + ' ' + (e.hora || '')) === x.a) return;
+      const ant = { fecha: x.a.slice(0, 10), hora: x.a.slice(11) }, diaAnt = fechaLarga_(ant).replace(/ de \d{4}$/, '');
+      m = { t: 'Cambio en el ensayo', b: ant.fecha === e.fecha ? 'El ensayo del ' + dia + ' pasa a ser a las ' + (e.hora || '—') + (ant.hora ? ' (antes, a las ' + ant.hora + ')' : '') + '.' : 'El ensayo del ' + diaAnt + (ant.hora ? ' a las ' + ant.hora : '') + ' pasa al ' + dia + hora + '.', u: './#inicio' };
+    } else if (x.k === 'anul') {
+      if (e.tipo !== 'ensayo' || !e.anulado) return;
+      m = { t: 'Ensayo anulado', b: 'Se ha anulado el ensayo del ' + dia + hora + '.', u: './#calendario' };
+    } else return;
+    const voces = e.voces ? e.voces.split('|') : [], para = [];
+    componentes_().forEach(function (c) {
+      if (voces.length && voces.indexOf(c.voz) < 0) return;
+      [c.email].concat(tutoresDe_(c)).forEach(function (mm) { if (correoValido_(mm) && mm.indexOf('sin-correo-') !== 0 && para.indexOf(mm) < 0) para.push(mm); });
+    });
+    const n = enviarPush_(para, m);
+    Logger.log('Aviso de cambio (' + x.k + ') ' + e.id + ': ' + n + ' avisos');
+  });
 }
 
 const LISTADO_INTENTOS = 3;    // si falla el envío, se reintenta en las siguientes pasadas
