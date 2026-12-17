@@ -1496,7 +1496,7 @@ function mensajeInv_(r) {
       : p('La primera vez, la app te pedirá rellenar tu <b>ficha de datos personales</b>: nombre, fecha de nacimiento, teléfono, año de ingreso, voz, chaqueta e instrumento. Es obligatorio completarla para seguir.')) +
     p('Revisa bien los datos antes de guardar: una vez guardada, la ficha queda bloqueada y solo la junta puede modificarla.') +
     h('Instálala en tu móvil') +
-    li(['<b>Android:</b> abre el enlace con Chrome, toca el menú ⋮ y elige «Instalar aplicación» (o «Añadir a pantalla de inicio»).',
+    li(['<b>Android:</b> abre el enlace con Chrome, toca el menú ⋮ y elige «Instalar aplicación» (no «Añadir a pantalla de inicio», que solo crea un acceso directo que se abre dentro de Chrome). Estará bien instalada si el escudo aparece también en la lista de aplicaciones del móvil.',
         '<b>iPhone:</b> abre el enlace con Safari, toca el botón Compartir (el cuadrado con la flecha) y elige «Añadir a pantalla de inicio».']) +
     p('Así tendrás el escudo de la agrupación entre tus aplicaciones. La sesión se queda abierta; solo tendrás que volver a entrar si pasas 90 días sin usarla.') +
     p('Si tienes cualquier problema para entrar, responde a este correo.') +
@@ -2433,7 +2433,7 @@ function mensajeBienvenida_(r, solicitante) {
     '<p style="text-align:center;margin:22px 0"><a href="' + URL_APP + '" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:bold;display:inline-block">Entrar en la app</a></p>' +
     h('Qué tiene que hacer ahora') +
     ol([
-      '<b>Instale la app en su móvil.</b> Abra el botón de arriba y:<br>· <b>Android:</b> con Chrome, toque el menú ⋮ y elija «Instalar aplicación» (o «Añadir a pantalla de inicio»).<br>· <b>iPhone:</b> con Safari, toque el botón Compartir (el cuadrado con la flecha) y elija «Añadir a pantalla de inicio».',
+      '<b>Instale la app en su móvil.</b> Abra el botón de arriba y:<br>· <b>Android:</b> con Chrome, toque el menú ⋮ y elija «Instalar aplicación» (no «Añadir a pantalla de inicio», que solo crea un acceso directo dentro de Chrome).<br>· <b>iPhone:</b> con Safari, toque el botón Compartir (el cuadrado con la flecha) y elija «Añadir a pantalla de inicio».',
       '<b>Entre con este correo: ' + esc_(r.email) + '.</b> Si es de Gmail, pulse «Iniciar sesión con Google». Si es de otro tipo (Hotmail, Outlook, iCloud, Yahoo…), pulse «Entrar con un código por correo» y le llegará un código de 6 dígitos (si no lo ve, mire en el correo no deseado).',
       tutor
         ? '<b>Rellene los datos.</b> La primera vez, la app le pedirá sus datos como tutor/a (nombre y teléfono) y después la ficha de ' + quien + ': fecha de nacimiento, teléfono, voz, chaqueta, instrumento… Es obligatorio completarla.'
