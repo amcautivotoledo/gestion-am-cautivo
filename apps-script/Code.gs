@@ -2832,12 +2832,12 @@ function limpiarCopiasRepetidas() {
   });
   if (!fin) {
     props.setProperty('lcr_n', String(n));
-    // Google da a las cuentas gratuitas 90 min al día de tareas automáticas (las comparte con el listado
-    // de ensayos): como mucho 8 tandas automáticas al día; si se llega, sigue mañana a las 10:00.
+    // Como mucho 20 tandas automáticas al día (unos 90 min), para dejar tiempo de sobra al listado de
+    // ensayos y a las copias; si se llega, sigue mañana a las 10:00.
     const hoy = hoyMadrid_(), veces = props.getProperty('lcr_dia') === hoy ? +(props.getProperty('lcr_veces') || 0) : 0;
     props.setProperty('lcr_dia', hoy); props.setProperty('lcr_veces', String(veces + 1));
     let espera = 60 * 1000, cuando = 'dentro de un minuto';
-    if (veces + 1 >= 8) {
+    if (veces + 1 >= 20) {
       const man = new Date(Date.now() + 864e5), h10 = Utilities.formatDate(man, 'Europe/Madrid', 'yyyy-MM-dd') + 'T10:00:00';
       espera = Math.max(60 * 1000, Utilities.parseDate(h10, 'Europe/Madrid', "yyyy-MM-dd'T'HH:mm:ss").getTime() - Date.now());
       cuando = 'mañana a las 10:00 (límite diario de Google)';
