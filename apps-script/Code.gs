@@ -174,6 +174,7 @@ const ACCIONES = {
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
   gestores: { audita: true, escribe: true, gestor: true, run: gestores_ },
   guardarRegistro: { escribe: true, run: guardarRegistro_ },
+  rrssAvisar: { audita: true, escribe: true, run: rrssAvisar_ },
   rrssPublicada: { escribe: true, run: rrssPublicada_ },
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
   archivo: { audita: true, run: archivo_ },
@@ -1821,6 +1822,9 @@ function guardarRegistro_(req, yo) {
   const d = {};
   Object.keys(req.datos || {}).slice(0, 40).forEach(function (k) { if (/^[a-zA-Z0-9]{1,30}$/.test(k)) d[k] = txt_(req.datos[k]); });
   if (saldo) { d.abierto = ''; d.fijadoPor = yo.email; d.fijadoEl = ahora_(); }
+  // RRSS: el resultado del aviso lo pone siempre el servidor; se conserva mientras no cambie quién la publica
+  const rrss = area === 'secretaria' && sec === 'rrss', dPrev = datosReg_(prev), mismo = !!prev && dPrev.responsable === d.responsable;
+  if (rrss) ['avisoAlta', 'avisoAltaFecha'].forEach(function (k) { delete d[k]; if (mismo && dPrev[k]) d[k] = dPrev[k]; });
   const fila = { id: prev ? prev.id : Utilities.getUuid().slice(0, 13), area: area, seccion: sec, datos: JSON.stringify(d), actualizado: ahora_(), autor: yo.email };
   if (!prev) fila.creado = ahora_();
   if (req.archivo && req.archivo.datos) {
@@ -1834,12 +1838,9 @@ function guardarRegistro_(req, yo) {
     fila.fileId = ''; fila.fileNombre = ''; fila.fileTipo = '';
   }
   upsert_('Registros', ['id'], fila);
-  const res = registros_().filter(function (r) { return r.id === fila.id; })[0];
   // RRSS: al crear la publicación (o al cambiar quién la publica), aviso inmediato a esa persona
-  if (area === 'secretaria' && sec === 'rrss' && d.responsable && d.estado !== 'Publicada' && (!prev || datosReg_(prev).responsable !== d.responsable)) {
-    try { res.avisoAlta = avisarPublicador_(d); } catch (e) { res.avisoAlta = 'no'; Logger.log('Aviso a quien publica: ' + e); try { anotarError_('avisoPublicador', String(e)); } catch (e2) {} }
-  }
-  return res;
+  if (rrss && d.responsable && d.estado !== 'Publicada' && !mismo) return avisarYAnotar_(fila.id, d);
+  return registros_().filter(function (r) { return r.id === fila.id; })[0];
 }
 
 function borrarRegistro_(req, yo) {
@@ -2636,6 +2637,28 @@ function avisarPublicador_(d) {
   return 'correo';
 }
 
+/* Avisa y deja anotado en la publicación cómo (avisoAlta) y cuándo (avisoAltaFecha). Devuelve el registro + avisoAlta. */
+function avisarYAnotar_(id, d) {
+  let como = 'no';
+  try { como = avisarPublicador_(d); } catch (e) { Logger.log('Aviso a quien publica: ' + e); try { anotarError_('avisoPublicador', String(e)); } catch (e2) {} }
+  d.avisoAlta = como; d.avisoAltaFecha = ahora_();
+  upsert_('Registros', ['id'], { id: id, datos: JSON.stringify(d), actualizado: ahora_() });
+  const res = registros_().filter(function (r) { return r.id === id; })[0];
+  res.avisoAlta = como;
+  return res;
+}
+
+/* Botón «Avisar ahora» (Secretaría y gestores): manda otra vez el aviso a quien la publica. */
+function rrssAvisar_(req, yo) {
+  if (!puedeArea_(yo, 'secretaria')) throw new Error('Solo Secretaría y los gestores pueden enviar este aviso');
+  const r = filas_('Registros').filter(function (x) { return x.id === req.id; })[0];
+  if (!r || r.area !== 'secretaria' || r.seccion !== 'rrss') throw new Error('La publicación ya no existe');
+  const d = datosReg_(r);
+  if (!d.responsable) throw new Error('Indica primero quién la publica (Editar)');
+  if (d.estado === 'Publicada') throw new Error('Esta publicación ya está publicada');
+  return avisarYAnotar_(r.id, d);
+}
+
 /* Marcar como publicada: Secretaría, gestores o la persona que la publica. Solo cambia el estado. */
 function rrssPublicada_(req, yo) {
   const r = filas_('Registros').filter(function (x) { return x.id === req.id; })[0];
@@ -3293,7 +3316,7 @@ function detalleAuditoria_(req, yo) {
   if (a === 'altas') return 'altas: ' + (req.personas || []).map(function (p) { return ((p.nombre || '') + ' ' + (p.apellidos || '')).trim() + (p.email ? ' <' + p.email + '>' : ''); }).join(', ');
   if (a === 'gestores') return (req.quitar ? 'quita gestor ' : 'añade gestor ') + req.email;
   if (a === 'privacidad') return (String(req.email || yo.email).toLowerCase() !== yo.email ? 'por ' + req.email + ' · ' : '') + (req.aceptar ? 'acepta aviso ' + PRIV_VER : '') + (req.imagen ? ' · imagen: ' + req.imagen : '');
-  if (a === 'archivo' || a === 'borrarEvento') return 'id ' + (req.id || '');
+  if (a === 'archivo' || a === 'borrarEvento' || a === 'rrssAvisar') return 'id ' + (req.id || '');
   if (a === 'generarContrato') return 'contrato de ' + (req.tipo || '') + ' para ' + (req.miembro || '');
   if (/Contrato$/.test(a)) return 'contrato ' + (req.id || '');
   if (a === 'anularEvento') return (req.anular ? 'anular' : 'quitar anulación') + ' · id ' + (req.id || '');
