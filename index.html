@@ -565,6 +565,7 @@ V.inicio=()=>{
  let h=`<div class="head"><div><h2>${S.prop?'Cuenta de la agrupación':'Hola'+(m.nombre?', '+esc(m.nombre):'')}</h2><p class="mut" style="margin:4px 0 0">${esc(fLarga(dkey(new Date())))}</p></div><div class="sp"></div>${S.gestor?'<button class="btn pri" data-act="nuevo-ev">Nuevo ensayo o actuación</button>':''}</div>`;
  h+=bannerInstalar(true);
  h+=avisoContratos();
+ h+=avisoRRSS();
  if(!S.prop){h+='<div id="pushbox" data-modo="inicio"></div>';setTimeout(pushBox,0)}
  if(S.esComp&&(!m.nombre||!m.voz))h+=`<div class="callout"><b>Completa tu ficha.</b> Indica tu nombre y tu voz para recibir las convocatorias y ver tus partituras. <a href="#mi-ficha">Ir a mi ficha</a></div>`;
  if(S.ver){
@@ -932,7 +933,7 @@ function campoInput(c,v){const [k,l,t,req]=c,id='rf-'+k,rq=req?' required':'',la
 function regForm(area,sec,id,preset){
  const def=RCAMPOS[sec],r=id?S.reg[id]:{d:{...(preset||{})}};
  const tit=(SECS[area].find(x=>x[0]===sec)||[,{'saldo-inicial':'Saldo inicial',prenda:'Prenda de la banda','stock-chaqueta':'Chaquetas de la banda','stock-mantolin':'Galas y mantolines de la banda',instrumento:'Instrumento de la banda'}[sec]||'Registro'])[1];
- modal(`<h2>${esc(tit)}</h2><form class="f" id="regf" data-a="${area}" data-s="${sec}" data-id="${esc(id||'')}">${def.c.map(c=>campoInput(c,r.d[c[0]]??'')).join('')}${Object.keys(preset||{}).filter(k=>!def.c.some(c=>c[0]===k)).map(k=>`<input type="hidden" name="${esc(k)}" value="${esc(preset[k])}">`).join('')}${def.f?`<div class="w"><label for="rf-file">${esc(def.f)}${r.fileId?` · ahora: ${esc(r.fileNombre||'documento')}`:''}</label><input type="file" id="rf-file" accept="application/pdf,image/*,.doc,.docx,.xls,.xlsx"></div>`:''}<div class="w acts"><button class="btn pri">Guardar</button>${id&&r.fileId?`<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="rf-quitar"> Quitar el documento</label>`:''}${id?`<button type="button" class="btn ko" data-act="rborrar" data-id="${esc(id)}">Eliminar</button>`:''}</div></form>`);
+ modal(`<h2>${esc(tit)}</h2><form class="f" id="regf" data-a="${area}" data-s="${sec}" data-id="${esc(id||'')}">${def.c.map(c=>campoInput(c,r.d[c[0]]??'')).join('')}${Object.keys(preset||{}).filter(k=>!def.c.some(c=>c[0]===k)).map(k=>`<input type="hidden" name="${esc(k)}" value="${esc(preset[k])}">`).join('')}${def.f?`<div class="w"><label for="rf-file">${esc(def.f)}${r.fileId?` · ahora: ${esc(r.fileNombre||'documento')}`:''}</label><input type="file" id="rf-file" accept="${sec==='rrss'?'image/*,video/*,audio/*':'application/pdf,image/*,.doc,.docx,.xls,.xlsx'}"></div>`:''}<div class="w acts"><button class="btn pri">Guardar</button>${id&&r.fileId?`<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="rf-quitar"> Quitar el documento</label>`:''}${id?`<button type="button" class="btn ko" data-act="rborrar" data-id="${esc(id)}">Eliminar</button>`:''}</div></form>`);
 }
 async function verDoc(id,accion='archivo',siFalla){const w=window.open('','_blank');toast('Abriendo el documento…');
  try{const d=await api(accion,{id});const bin=atob(d.datos),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);const url=URL.createObjectURL(new Blob([u8],{type:d.tipo||'application/pdf'}));
@@ -1127,25 +1128,50 @@ async function pushActivar(){
  catch(e){if(e instanceof Error)toast('No se han podido activar los avisos: '+e.message);pushBox()}}
 async function pushQuitar(){try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){const ep=sub.endpoint;await sub.unsubscribe();await enviar('guardarPush',{endpoint:ep,quitar:true},'Avisos desactivados en este móvil')}pushBox()}catch{pushBox()}}
 /* ---- RRSS ---- */
-const RED_URL={Instagram:'https://business.facebook.com/latest/content_calendar',Facebook:'https://business.facebook.com/latest/content_calendar',TikTok:'https://www.tiktok.com/tiktokstudio/upload',YouTube:'https://studio.youtube.com',Spotify:'https://creators.spotify.com'};
+const RED_URL={Instagram:'https://business.facebook.com/latest/composer',Facebook:'https://business.facebook.com/latest/composer',TikTok:'https://www.tiktok.com/tiktokstudio/upload',YouTube:'https://studio.youtube.com',Spotify:'https://creators.spotify.com'};
 const RED_HERR={Instagram:'Meta Business Suite',Facebook:'Meta Business Suite',TikTok:'TikTok Studio',YouTube:'YouTube Studio',Spotify:'Spotify for Creators'};
+const redesDe=d=>String(d.redes||'').split(/\s*,\s*/).filter(Boolean);
+const mePub=r=>[S.uid,...(S.tut||[])].includes(r.d.responsable); // me toca publicarla a mí (o a un menor a mi cargo)
+function rrssTarj(r){const d=r.d,redes=redesDe(d),tarde=d.estado!=='Publicada'&&(d.fecha||'')<dkey(new Date()),mia=puede('secretaria')||mePub(r);
+ return `<div class="rrss"><div class="rrss-h"><b>${esc(d.hora||'—')}</b><span>${esc(d.titulo||'Publicación')}</span><span class="pill${d.estado==='Publicada'?' ces':d.estado==='Programada en la red'?'':' pro'}"${tarde?' style="color:var(--wa)"':''}>${esc(d.estado||'Idea')}${tarde?' · atrasada':''}</span></div>
+  <div class="frow" style="gap:6px;margin:6px 0">${redes.map(x=>`<span class="pill pro" style="font-size:12px">${esc(x)}</span>`).join('')}${d.tipo?`<span class="mut" style="font-size:13px">· ${esc(d.tipo)}</span>`:''}${d.responsable?`<span class="mut" style="font-size:13px">· publica ${esc(S.mi[d.responsable]?nombre(d.responsable):d.responsableTxt||d.responsable)}</span>`:''}${d.aviso==='1'&&d.estado!=='Publicada'?`<span class="mut" style="font-size:13px">· ${d.avisado?'correo enviado':'correo a la hora de publicar'}</span>`:''}</div>
+  ${d.texto?`<p style="white-space:pre-line;margin:6px 0;font-size:14px">${esc(d.texto)}</p>`:''}${d.enlace?`<p style="margin:4px 0;font-size:14px"><a href="${esc(/^https?:\/\//.test(d.enlace)?d.enlace:'https://'+d.enlace)}" target="_blank" rel="noopener">${esc(d.enlace)}</a></p>`:''}
+  <div class="acts" style="margin-top:8px">${d.estado!=='Publicada'?`<button class="btn sm pri" data-act="rrss-pub" data-id="${esc(r.id)}">Publicar…</button>`:''}${r.fileId?`<button class="btn sm" data-act="rrss-bajar" data-id="${esc(r.id)}">Descargar archivo</button>`:''}${d.texto?`<button class="btn sm" data-act="rrss-copiar" data-id="${esc(r.id)}">Copiar texto</button>`:''}${mia&&d.estado!=='Publicada'?`<button class="btn sm ok" data-act="rrss-hecha" data-id="${esc(r.id)}">Marcar como publicada</button>`:''}${puede('secretaria')?`<button class="btn sm" data-act="redit" data-id="${esc(r.id)}">Editar</button>`:''}</div></div>`}
+/* Inicio: publicaciones que me toca publicar */
+function avisoRRSS(){const l=regs('secretaria','rrss').filter(r=>mePub(r)&&r.d.estado!=='Publicada').sort((a,b)=>((a.d.fecha||'')+(a.d.hora||'')).localeCompare((b.d.fecha||'')+(b.d.hora||'')));
+ return l.length?`<div class="pan" style="margin-bottom:18px"><h3>Te toca publicar en redes (${l.length})</h3>${l.map(r=>`<h4 style="margin:12px 0 4px">${r.d.fecha?esc(cap(fLarga(r.d.fecha))):'Sin fecha'}</h4>${rrssTarj(r)}`).join('')}</div>`:''}
+/* Archivo de la publicación (se descarga una vez y se guarda en memoria mientras la app está abierta) */
+const rrssArch={};
+async function rrssFile(r){const k=r.id+'|'+r.actualizado;if(rrssArch.k!==k){const d=await api('archivo',{id:r.id}),bin=atob(d.datos),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+  if(rrssArch.url)URL.revokeObjectURL(rrssArch.url);rrssArch.file=new File([u8],d.nombre||'publicacion',{type:d.tipo||'application/octet-stream'});rrssArch.url=URL.createObjectURL(rrssArch.file);rrssArch.k=k}
+ return rrssArch.file}
+async function rrssBajar(r){try{const f=await rrssFile(r),a=document.createElement('a');a.href=rrssArch.url;a.download=f.name;document.body.appendChild(a);a.click();a.remove();toast('Archivo descargado: '+f.name)}catch(e){toast(errMsg(e))}}
+/* Diálogo «Publicar»: las redes no dejan que otra app les rellene la publicación desde un enlace. En el móvil se les
+   pasa el archivo con el menú «Compartir» del teléfono; en el ordenador, se descarga y se sube a mano. */
+async function rrssPub(r){const d=r.d,redes=redesDe(d),herr=[...new Set(redes.map(x=>RED_HERR[x]).filter(Boolean))];
+ modal(`<h2>${esc(d.titulo||'Publicación')}</h2><p class="mut" style="margin:0 0 14px">${esc(redes.join(', '))}${d.tipo?' · '+esc(d.tipo):''}</p>
+ <h3>1. Texto</h3>${d.texto?`<p style="white-space:pre-line;font-size:14px;margin:6px 0">${esc(d.texto)}</p><button class="btn sm" data-act="rrss-copiar" data-id="${esc(r.id)}">Copiar texto</button>`:'<p class="mut" style="margin:6px 0">No hay texto preparado.</p>'}
+ <h3 style="margin-top:18px">2. Archivo</h3><div id="rp-arch">${r.fileId?'<p class="mut">Preparando el archivo…</p>':'<p class="mut">No hay archivo.</p>'}</div>
+ <h3 style="margin-top:18px">3. Publicar</h3><p class="mut" style="font-size:14px;margin:6px 0">Abre la herramienta con la cuenta de la agrupación, pega el texto y sube el archivo. Meta, TikTok y las demás no permiten que se rellene sola desde aquí.</p>
+ <div class="acts">${herr.map(x=>`<a class="btn sm" href="${RED_URL[redes.find(y=>RED_HERR[y]===x)]}" target="_blank" rel="noopener">Abrir ${esc(x)}</a>`).join('')}${puede('secretaria')||mePub(r)?`<button class="btn sm ok" data-act="rrss-hecha" data-id="${esc(r.id)}">Ya está publicada</button>`:''}</div>`);
+ if(!r.fileId)return;
+ const caja=$('#rp-arch');
+ try{const f=await rrssFile(r);if(!caja.isConnected)return;let comp=false;try{comp=!!navigator.canShare?.({files:[f]})}catch{}
+  caja.innerHTML=`${/^image\//.test(f.type)?`<img src="${rrssArch.url}" alt="Imagen de la publicación" style="display:block;max-width:100%;max-height:240px;border-radius:8px;margin:6px 0 10px">`:`<p style="margin:6px 0">${esc(f.name)}</p>`}<div class="acts">${comp?`<button class="btn sm pri" data-act="rrss-comp" data-id="${esc(r.id)}">Compartir en la red…</button>`:''}<button class="btn sm" data-act="rrss-bajar" data-id="${esc(r.id)}">Descargar archivo</button></div>${comp?'<p class="mut" style="font-size:13px;margin:8px 0 0">«Compartir en la red» copia el texto y abre el menú del teléfono: elige Instagram, Facebook… y se abrirá con el archivo puesto. Después, pega el texto.</p>':''}`}
+ catch(e){if(caja.isConnected)caja.innerHTML=`<p class="mut">${esc(errMsg(e))}</p>`}}
 function vRRSS(){
  const ed=puede('secretaria'),rs=regs('secretaria','rrss'),cuando=r=>(r.d.fecha||'')+' '+(r.d.hora||'99:99');
  const hoy=dkey(new Date()),prox=rs.filter(r=>r.d.estado!=='Publicada').sort((a,b)=>cuando(a).localeCompare(cuando(b))),hechas=rs.filter(r=>r.d.estado==='Publicada').sort((a,b)=>cuando(b).localeCompare(cuando(a)));
  const tab=S.rrssTab==='hechas'?'hechas':'prox',lista=tab==='hechas'?hechas:prox;
  let h=`<div class="pan"><div class="head" style="margin-bottom:8px"><h3>Publicaciones en redes sociales</h3><div class="sp"></div>${ed?'<button class="btn pri sm" data-act="rnuevo" data-a="secretaria" data-s="rrss" data-p=\'{"estado":"Idea","aviso":"1"}\'>Nueva publicación</button>':''}</div>
- <p class="mut" style="font-size:14px;margin:0 0 12px">Planifica aquí lo que se va a publicar en Instagram, Facebook, TikTok, YouTube o Spotify. La app no publica sola en las redes: a la fecha y hora indicadas manda un correo a quien la publica con el texto y el archivo listos. Si prefieres que salga sola, prográmala en la propia red (Meta Business Suite para Instagram y Facebook, TikTok Studio, YouTube Studio o Spotify for Creators) y márcala aquí como «Programada en la red».</p>`;
+ <p class="mut" style="font-size:14px;margin:0 0 12px">Planifica aquí lo que se va a publicar en Instagram, Facebook, TikTok, YouTube o Spotify. La app no publica sola en las redes: al crearla avisa en el móvil a quien la publica (o por correo, si no tiene activadas las notificaciones) y, a la fecha y hora indicadas, le manda un correo con el texto y el archivo listos. Si prefieres que salga sola, prográmala en la propia red (Meta Business Suite para Instagram y Facebook, TikTok Studio, YouTube Studio o Spotify for Creators) y márcala aquí como «Programada en la red».</p>`;
  h+=`<div class="tiles" style="margin-bottom:12px"><div class="tile"><b>${prox.filter(r=>(r.d.fecha||'')>=hoy).length}</b><span>Próximas</span></div><div class="tile"><b style="color:var(--wa)">${prox.filter(r=>(r.d.fecha||'')<hoy).length}</b><span>Atrasadas sin publicar</span></div><div class="tile"><b>${prox.filter(r=>r.d.estado==='Programada en la red').length}</b><span>Programadas en la red</span></div><div class="tile"><b>${hechas.length}</b><span>Publicadas</span></div></div>`;
  h+=`<div class="frow" style="gap:8px;margin-bottom:12px"><button class="btn sm" data-act="rrss-tab" data-k="prox" aria-pressed="${tab==='prox'}">Por publicar (${prox.length})</button><button class="btn sm" data-act="rrss-tab" data-k="hechas" aria-pressed="${tab==='hechas'}">Publicadas (${hechas.length})</button></div>`;
  if(!lista.length)return h+`<p class="mut">${tab==='hechas'?'Todavía no hay publicaciones marcadas como publicadas.':'No hay publicaciones planificadas.'+(ed?' Pulsa «Nueva publicación» para empezar.':'')}</p></div>`;
  let dia='';
- for(const r of lista){const d=r.d,redes=String(d.redes||'').split(/\s*,\s*/).filter(Boolean),tarde=d.estado!=='Publicada'&&(d.fecha||'')<hoy;
+ for(const r of lista){const d=r.d;
   if(d.fecha!==dia){dia=d.fecha;h+=`<h4 style="margin:16px 0 6px">${d.fecha?esc(cap(fLarga(d.fecha))):'Sin fecha'}${d.fecha===hoy?' · hoy':''}</h4>`}
-  const herr=[...new Set(redes.map(x=>RED_HERR[x]).filter(Boolean))];
-  h+=`<div class="rrss"><div class="rrss-h"><b>${esc(d.hora||'—')}</b><span>${esc(d.titulo||'Publicación')}</span><span class="pill${d.estado==='Publicada'?' ces':d.estado==='Programada en la red'?'':' pro'}"${tarde?' style="color:var(--wa)"':''}>${esc(d.estado||'Idea')}${tarde?' · atrasada':''}</span></div>
-  <div class="frow" style="gap:6px;margin:6px 0">${redes.map(x=>`<span class="pill pro" style="font-size:12px">${esc(x)}</span>`).join('')}${d.tipo?`<span class="mut" style="font-size:13px">· ${esc(d.tipo)}</span>`:''}${d.responsable?`<span class="mut" style="font-size:13px">· publica ${esc(S.mi[d.responsable]?nombre(d.responsable):d.responsableTxt||d.responsable)}</span>`:''}${d.aviso==='1'&&d.estado!=='Publicada'?`<span class="mut" style="font-size:13px">· ${d.avisado?'aviso enviado':'aviso por correo'}</span>`:''}</div>
-  ${d.texto?`<p style="white-space:pre-line;margin:6px 0;font-size:14px">${esc(d.texto)}</p>`:''}${d.enlace?`<p style="margin:4px 0;font-size:14px"><a href="${esc(/^https?:\/\//.test(d.enlace)?d.enlace:'https://'+d.enlace)}" target="_blank" rel="noopener">${esc(d.enlace)}</a></p>`:''}
-  <div class="acts" style="margin-top:8px">${r.fileId?`<button class="btn sm" data-act="rdoc" data-id="${esc(r.id)}">Ver archivo</button>`:''}${d.texto?`<button class="btn sm" data-act="rrss-copiar" data-id="${esc(r.id)}">Copiar texto</button>`:''}${d.estado!=='Publicada'?herr.map(x=>`<a class="btn sm" href="${RED_URL[redes.find(y=>RED_HERR[y]===x)]}" target="_blank" rel="noopener">Abrir ${esc(x)}</a>`).join(''):''}${ed&&d.estado!=='Publicada'?`<button class="btn sm ok" data-act="rrss-hecha" data-id="${esc(r.id)}">Marcar como publicada</button>`:''}${ed?`<button class="btn sm" data-act="redit" data-id="${esc(r.id)}">Editar</button>`:''}</div></div>`}
+  h+=rrssTarj(r)}
  return h+'</div>';
 }
 /* ---- Tesorería ---- */
@@ -1992,7 +2018,15 @@ document.addEventListener('click',async ev=>{
  if(a==='sol-notas'){const ref=b.dataset.ref,r=solReg(ref);modal(`<h2>Notas de secretaría</h2><form class="f" id="solnf" data-ref="${esc(ref)}"><div class="w"><label for="sn-o">Notas</label><textarea id="sn-o" rows="5">${esc(r?.d.obs||'')}</textarea></div><div class="w acts"><button class="btn pri">Guardar</button></div></form>`);return}
  if(a==='rrss-tab'){S.rrssTab=b.dataset.k;render(true);return}
  if(a==='rrss-copiar'){const r=S.reg[id];try{await navigator.clipboard.writeText(r?.d.texto||'');toast('Texto copiado')}catch{toast('No se pudo copiar; selecciónalo a mano')}return}
- if(a==='rrss-hecha'){const r=S.reg[id];if(!r)return;const datos={...r.d,estado:'Publicada',publicada:dkey(new Date())};r.d=datos;render(true);enviar('guardarRegistro',{area:r.area,sec:r.sec,id:r.id,datos},'Marcada como publicada').then(n=>{S.reg[n.id]=n}).catch(()=>{});return}
+ if(a==='rrss-pub'){const r=S.reg[id];if(r)rrssPub(r);return}
+ if(a==='rrss-bajar'){const r=S.reg[id];if(r)rrssBajar(r);return}
+ if(a==='rrss-comp'){const r=S.reg[id];if(!r||!rrssArch.file)return;
+  const sh=navigator.share({files:[rrssArch.file]}); // primero: el móvil solo lo permite justo después de tocar
+  if(r.d.texto)navigator.clipboard?.writeText(r.d.texto).then(()=>toast('Texto copiado: pégalo en la publicación')).catch(()=>{});
+  sh.catch(e=>{if(e?.name!=='AbortError')toast('No se pudo compartir. Usa «Descargar archivo».')});return}
+ if(a==='rrss-hecha'){const r=S.reg[id];if(!r)return;close();
+  const datos={...r.d,estado:'Publicada',publicada:dkey(new Date())},sec=puede('secretaria');r.d=datos;render(true);
+  enviar(sec?'guardarRegistro':'rrssPublicada',sec?{area:r.area,sec:r.sec,id:r.id,datos}:{id:r.id},'Marcada como publicada').then(n=>{S.reg[n.id]=n}).catch(()=>{});return}
  if(a==='rnuevo'){regForm(b.dataset.a,b.dataset.s,'',b.dataset.p?JSON.parse(b.dataset.p):null);return}
  if(a==='redit'){const r=S.reg[b.dataset.id];if(r)regForm(r.area,r.sec,r.id);return}
  if(a==='saldo-abrir'){if(!await ask('¿Permitir que el tesorero cambie el saldo inicial una vez?','Permitir'))return;enviar('abrirSaldo',{},'Permiso dado').then(r=>{S.reg[r.id]=r;render(true)}).catch(()=>{});return}
@@ -2119,7 +2153,7 @@ document.addEventListener('submit',async e=>{
   if(sec==='prenda'&&!datos.asignado)datos.fechaEntrega='';
   const fi=$('#rf-file')?.files[0];if(fi&&fi.size>20*1024*1024){toast('El documento pesa más de 20 MB');return}
   const btn=f.querySelector('.btn.pri');btn.disabled=true;btn.textContent=fi?'Subiendo…':'Guardando…';
-  try{const r=await enviar('guardarRegistro',{area,sec,id,datos,quitarArchivo:!!$('#rf-quitar')?.checked,archivo:fi?{nombre:fi.name,tipo:fi.type||'application/octet-stream',datos:await b64(fi)}:null});S.reg[r.id]=r;close();toast('Guardado');render(true)}
+  try{const r=await enviar('guardarRegistro',{area,sec,id,datos,quitarArchivo:!!$('#rf-quitar')?.checked,archivo:fi?{nombre:fi.name,tipo:fi.type||'application/octet-stream',datos:await b64(fi)}:null});S.reg[r.id]=r;close();const av=r.avisoAlta,q=av?nombre(datos.responsable):'';toast(av==='movil'?`Guardado. Se ha avisado a ${q} en el móvil`:av==='correo'?`Guardado. ${q} no tiene activadas las notificaciones: se le ha avisado por correo`:av==='no'?`Guardado, pero no se ha podido avisar a ${q}`:'Guardado');render(true)}
   catch{btn.disabled=false;btn.textContent='Guardar'}
   return}
  if(f.id==='marf'){const reps=[...f.querySelectorAll('[name=ma-r]:checked')].map(x=>x.value);if(!reps.length){toast('Elige al menos un repertorio');return}

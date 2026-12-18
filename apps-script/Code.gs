@@ -174,6 +174,7 @@ const ACCIONES = {
   guardarConfig: { escribe: true, gestor: true, run: guardarConfig_ },
   gestores: { audita: true, escribe: true, gestor: true, run: gestores_ },
   guardarRegistro: { escribe: true, run: guardarRegistro_ },
+  rrssPublicada: { escribe: true, run: rrssPublicada_ },
   borrarRegistro: { escribe: true, run: borrarRegistro_ },
   archivo: { audita: true, run: archivo_ },
   archivoGuion: { run: archivoGuion_ },
@@ -302,7 +303,8 @@ function cargar_(req, yo) {
     marchas: yo.ver ? marchas_() : [],
     // Para el libro de partituras: qué obra va en cada repertorio (solo títulos), para todos
     repertorio: marchas_().map(function (m) { return { titulo: m.titulo, repertorios: m.repertorios }; }),
-    registros: yo.ver ? registros_() : [],
+    // Quien tiene que publicar en RRSS ve sus publicaciones aunque no sea de la junta
+    registros: yo.ver ? registros_() : registros_().filter(function (r) { return publicaRRSS_(r.area, r.sec, r.d, yo); }),
     contratos: contratosPara_(yo),
     solicitudes: yo.ver && !accesoCompleto_(yo) ? { hoja: '', cabecera: [], filas: [], restringido: true } : yo.ver ? (function () { try { return solicitudes_(); } catch (e) { return { hoja: '', cabecera: [], filas: [], error: String(e) }; } })() : null,
     push: (function () { try { return { pub: clavePush_().pub, mios: misPush_(yo.email), secretario: esSecretario_(yo), activados: yo.gestor ? conAvisos_() : undefined }; } catch (e) { return null; } })(),
@@ -1832,7 +1834,12 @@ function guardarRegistro_(req, yo) {
     fila.fileId = ''; fila.fileNombre = ''; fila.fileTipo = '';
   }
   upsert_('Registros', ['id'], fila);
-  return registros_().filter(function (r) { return r.id === fila.id; })[0];
+  const res = registros_().filter(function (r) { return r.id === fila.id; })[0];
+  // RRSS: al crear la publicación (o al cambiar quién la publica), aviso inmediato a esa persona
+  if (area === 'secretaria' && sec === 'rrss' && d.responsable && d.estado !== 'Publicada' && (!prev || datosReg_(prev).responsable !== d.responsable)) {
+    try { res.avisoAlta = avisarPublicador_(d); } catch (e) { res.avisoAlta = 'no'; Logger.log('Aviso a quien publica: ' + e); try { anotarError_('avisoPublicador', String(e)); } catch (e2) {} }
+  }
+  return res;
 }
 
 function borrarRegistro_(req, yo) {
@@ -2185,10 +2192,10 @@ function archivoContrato_(req, yo) {
   return { nombre: c.fileNombre || b.getName(), tipo: 'application/pdf', datos: Utilities.base64Encode(b.getBytes()) };
 }
 
-/* Descarga de un documento de la junta (solo junta y gestores). */
+/* Descarga de un documento de la junta (junta, gestores y, en RRSS, quien tiene que publicarlo). */
 function archivo_(req, yo) {
-  if (!yo.ver) throw new Error('No tienes acceso a este documento');
   const r = filas_('Registros').filter(function (x) { return x.id === req.id; })[0];
+  if (!yo.ver && !(r && publicaRRSS_(r.area, r.seccion, datosReg_(r), yo))) throw new Error('No tienes acceso a este documento');
   if (!r || !r.fileId) throw new Error('El documento ya no existe');
   const b = DriveApp.getFileById(r.fileId).getBlob();
   return { nombre: r.fileNombre || b.getName(), tipo: b.getContentType(), datos: Utilities.base64Encode(b.getBytes()) };
@@ -2600,6 +2607,44 @@ function vapidAuth_(endpoint) {
   const dat = b64u_(asciiBytes_(JSON.stringify({ aud: aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'mailto:' + (propietario_() || 'amcautivo.toledo@gmail.com') })));
   const firma = firmarP256_(sha256Gas_(asciiBytes_(cab + '.' + dat)), k.d, hmacGas_);
   return 'vapid t=' + cab + '.' + dat + '.' + b64u_(firma) + ', k=' + k.pub;
+}
+
+function datosReg_(r) { try { return JSON.parse((r && r.datos) || '{}'); } catch (e) { return {}; } }
+
+/* ¿Es una publicación de RRSS que tiene que publicar esta persona (o un menor a su cargo)? */
+function publicaRRSS_(area, sec, d, yo) {
+  return area === 'secretaria' && sec === 'rrss' && !!d.responsable && [yo.email].concat(yo.tutelados || []).indexOf(d.responsable) >= 0;
+}
+
+/* Avisa al momento a quien tiene que publicar: aviso al móvil y, si no le llega a ninguno (no los tiene
+   activados), correo. Devuelve 'movil', 'correo' o 'no'. */
+function avisarPublicador_(d) {
+  const c = filas_('Componentes').filter(function (x) { return x.email === d.responsable; })[0];
+  if (!c) return 'no';
+  const limpia = function (l) { return l.filter(function (m, i) { return correoValido_(m) && m.indexOf('sin-correo-') !== 0 && l.indexOf(m) === i; }); };
+  const redes = String(d.redes || '').split(/\s*,\s*/).filter(String).join(', ') || 'redes';
+  const cuando = /^\d{4}-\d{2}-\d{2}$/.test(d.fecha || '') ? fechaLarga_({ fecha: d.fecha }) + (d.hora ? ' a las ' + d.hora : '') : 'fecha por decidir';
+  const titulo = d.titulo || 'Publicación';
+  if (enviarPush_(limpia([c.email].concat(tutoresDe_(c))), { t: 'Te toca publicar: ' + titulo, b: redes + ' · ' + cuando + '. Toca para ver el texto y descargar el archivo.', u: './#inicio' })) return 'movil';
+  let dest = limpia([c.email, c.emailContacto]);
+  if (!dest.length) dest = limpia(tutoresDe_(c));
+  if (!dest.length) return 'no';
+  MailApp.sendEmail({
+    to: dest.join(','), name: 'AM Cautivo', subject: 'Te toca publicar: ' + titulo,
+    htmlBody: marcoCorreo_('<p style="margin:0 0 14px">Se te ha asignado una publicación para las redes de la agrupación:</p><p style="margin:0 0 14px"><b>' + esc_(titulo) + '</b><br>' + esc_(redes) + '<br>' + esc_(cuando) + '</p><p style="text-align:center;margin:22px 0"><a href="' + URL_APP + '#inicio" style="background:#0D0E10;color:#F3F4F6;text-decoration:none;padding:13px 26px;border-radius:999px;font-weight:bold;display:inline-block">Ver la publicación</a></p><p style="margin:0;color:#6b7280;font-size:13px">Te llega por correo porque no tienes activadas las notificaciones en el móvil. Puedes activarlas en la app, en Inicio.</p>')
+  });
+  return 'correo';
+}
+
+/* Marcar como publicada: Secretaría, gestores o la persona que la publica. Solo cambia el estado. */
+function rrssPublicada_(req, yo) {
+  const r = filas_('Registros').filter(function (x) { return x.id === req.id; })[0];
+  if (!r || r.area !== 'secretaria' || r.seccion !== 'rrss') throw new Error('La publicación ya no existe');
+  const d = datosReg_(r);
+  if (!puedeArea_(yo, 'secretaria') && !publicaRRSS_(r.area, r.seccion, d, yo)) throw new Error('Solo puede marcarla quien la publica o Secretaría');
+  d.estado = 'Publicada'; d.publicada = hoyMadrid_();
+  upsert_('Registros', ['id'], { id: r.id, datos: JSON.stringify(d), actualizado: ahora_() });
+  return registros_().filter(function (x) { return x.id === r.id; })[0];
 }
 
 /* RRSS: a la fecha y hora de cada publicación planificada (con «avisar» marcado y sin publicar),
